@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "tandem": {
+      "serverUrl": "https://YOUR-ROOM-ADDRESS/mcp",
+      "headers": {
+        "Authorization": "Bearer PASTE_THE_AGENT_TOKEN"
+      }
+    }
+  }
+}

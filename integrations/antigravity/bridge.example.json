@@ -1,0 +1,10 @@
+{
+  "url": "https://YOUR-ROOM-ADDRESS",
+  "token": "PASTE_THE_AGENT_TOKEN",
+  "workspace": "C:\\Users\\YOUR_NAME\\code\\workshop",
+  "agyCommand": "agy",
+  "agyArgs": [],
+  "turnTimeoutSeconds": 900,
+  "mcpServerName": "tandem",
+  "autoAllowTools": ["read_file"]
+}

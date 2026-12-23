@@ -1,0 +1,14 @@
+{
+  "name": "tandem",
+  "description": "The tandem plugin for the Claude app and Claude Code.",
+  "owner": {
+    "name": "Tandem contributors"
+  },
+  "plugins": [
+    {
+      "name": "tandem",
+      "source": "./integrations/claude-app",
+      "description": "Connects a project to an tandem chat with one typed command."
+    }
+  ]
+}

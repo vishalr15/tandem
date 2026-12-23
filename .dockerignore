@@ -1,0 +1,14 @@
+node_modules
+dist
+data
+.git
+test
+scripts
+integrations/claude-app
+integrations/claude-code
+*.db
+deploy
+*.md
+web/node_modules
+web/dist
+.claude-plugin

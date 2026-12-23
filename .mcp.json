@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "tandem": {
+      "command": "node",
+      "args": ["dist/channel/claude-channel.js"],
+      "env": {
+        "TANDEM_CONFIG": "${TANDEM_CONFIG:-}"
+      }
+    }
+  }
+}

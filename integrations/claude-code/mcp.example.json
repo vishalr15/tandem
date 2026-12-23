@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "tandem": {
+      "command": "node",
+      "args": ["/ABSOLUTE/PATH/TO/tandem/dist/channel/claude-channel.js"]
+    }
+  }
+}

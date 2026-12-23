@@ -1,0 +1,271 @@
+import * as React from "react"
+import {
+  Check,
+  Clock,
+  Copy,
+  CornerDownRight,
+  Hourglass,
+  Info,
+  Paperclip,
+  Reply,
+  X,
+} from "lucide-react"
+import { cn } from "cn"
+
+import { timeOf } from "@/lib/format"
+import { identityKey } from "@/lib/identity"
+import { store } from "@/lib/store"
+import type { Member, MessageView, Relay, ReplyPreview } from "@/lib/types"
+import { Attachments } from "@/components/room/attachments"
+import { MessageMarkdown } from "@/components/room/markdown"
+import { MemberAvatar } from "@/components/room/member-avatar"
+
+/** Brings a message into view and marks it for a moment. Does nothing for one not loaded. */
+export function showMessage(id: number) {
+  const el = document.getElementById(`message-${id}`)
+  if (!el) return
+  el.scrollIntoView({ behavior: "smooth", block: "center" })
+  el.dataset.flash = "true"
+  setTimeout(() => delete el.dataset.flash, 1600)
+}
+
+/** The message a reply answers, quoted above it in a quiet chip. */
+function Quote({ quote }: { quote: ReplyPreview }) {
+  const files = quote.files
+    ? ` · ${quote.files === 1 ? "1 file" : `${quote.files} files`}`
+    : ""
+  return (
+    <button
+      type="button"
+      onClick={() => showMessage(quote.id)}
+      className="flex max-w-xl min-w-0 items-start gap-1.5 rounded-md bg-control px-2 py-1 text-left type-label font-normal text-muted-foreground ring-1 ring-border transition-colors hover:bg-surface-raised"
+      aria-label={`Answers ${quote.senderName}: ${quote.text}`}
+    >
+      <CornerDownRight className="mt-px size-3.5 shrink-0" aria-hidden />
+      <span className="line-clamp-2 min-w-0">
+        <span className="font-medium text-foreground">{quote.senderName}</span>{" "}
+        <span className="wrap-anywhere">
+          {quote.text || "(files)"}
+          {files}
+        </span>
+      </span>
+    </button>
+  )
+}
+
+/** Where the hand-over of a message to an agent stands. */
+function RelayLine({ relay }: { relay: Relay }) {
+  const allowed = relay.approved ? `${relay.ownerName} allowed it · ` : ""
+  const text = {
+    held: `Waiting for ${relay.ownerName} to allow this for ${relay.agentName}`,
+    ready: `${allowed}queued for ${relay.agentName}`,
+    delivered: `${allowed}${relay.agentName} received it`,
+    declined: `${relay.ownerName} declined this for ${relay.agentName}`,
+    expired: `${relay.ownerName} did not answer in time for ${relay.agentName}`,
+  }[relay.status]
+  const Icon =
+    relay.status === "delivered"
+      ? Check
+      : relay.status === "declined" || relay.status === "expired"
+        ? X
+        : Clock
+  return (
+    <div className="flex items-center gap-1 type-label font-normal text-muted-foreground">
+      <Icon className="size-3 shrink-0" aria-hidden />
+      <span>{text}</span>
+    </div>
+  )
+}
+
+/** A line the room itself wrote, such as an approval's outcome. */
+function SystemLine({ text }: { text: string }) {
+  const lower = text.toLowerCase()
+  const Icon = / allowed /.test(lower)
+    ? Check
+    : / declined /.test(lower)
+      ? X
+      : /waiting for/.test(lower)
+        ? Hourglass
+        : /did not answer/.test(lower)
+          ? Clock
+          : Info
+  return (
+    <div className="mt-[22px] flex items-start justify-center gap-1.5 px-6 text-center type-label font-normal text-muted-foreground max-md:mt-4 max-md:px-2">
+      <Icon className="mt-px size-3.5 shrink-0" aria-hidden />
+      <span className="wrap-anywhere">{text}</span>
+    </div>
+  )
+}
+
+/**
+ * One message as a bubble of limited width. Others and their agents sit on the left with their
+ * avatar; the reader's own messages sit on the right with no avatar, and the reader's agents on
+ * the right with theirs. A person's text is a filled bubble in Inter; an agent's is an outlined
+ * card in the Source Serif reading face. On a phone a bubble may take nearly the whole width,
+ * and a tap on it shows Reply and Copy under it.
+ */
+export function MessageBubble({
+  message,
+  names,
+  continues = false,
+  first = false,
+  sender,
+  mine = false,
+  right = false,
+}: {
+  message: MessageView
+  /** Lower-cased names of the room's members. */
+  names: Set<string>
+  /** True when the message before it is from the same sender, moments earlier. */
+  continues?: boolean
+  /** The first message shown, which needs no space above it. */
+  first?: boolean
+  /** The sender as the room lists them, for a photo and presence. */
+  sender?: Member
+  /** The reader wrote it. */
+  mine?: boolean
+  /** It sits on the right: the reader or one of the reader's agents wrote it. */
+  right?: boolean
+}) {
+  /** On a phone, a tap on the message shows what can be done with it, under it. */
+  const [acting, setActing] = React.useState(false)
+  const [copied, setCopied] = React.useState(false)
+  const self = React.useRef<HTMLElement>(null)
+  React.useEffect(() => {
+    if (!acting) return
+    const away = (e: Event) => {
+      if (!self.current?.contains(e.target as Node)) setActing(false)
+    }
+    document.addEventListener("pointerdown", away)
+    return () => document.removeEventListener("pointerdown", away)
+  }, [acting])
+
+  const from = message.sender
+  if (!from) return <SystemLine text={message.text} />
+  const agent = from.kind === "agent"
+  const avatarUrl = sender?.avatarUrl ?? from.avatarUrl ?? null
+  const relays = message.relays.filter((r) => r.addressed)
+  const hasText = message.text.trim().length > 0
+  const run = continues && !message.replyTo
+  const tapped = (e: React.MouseEvent) => {
+    // A tap on something that acts by itself, or one that ends a text selection, is not for the message.
+    if ((e.target as HTMLElement).closest("a, button, pre, img, video, input, summary")) return
+    if (window.getSelection()?.toString()) return
+    setActing((v) => !v)
+  }
+  const copy = () => {
+    void navigator.clipboard?.writeText(message.text).then(() => {
+      setCopied(true)
+      setTimeout(() => {
+        setCopied(false)
+        setActing(false)
+      }, 900)
+    })
+  }
+  const stamp = (
+    <time dateTime={new Date(message.createdAt).toISOString()}>{timeOf(message.createdAt)}</time>
+  )
+
+  return (
+    <article
+      ref={self}
+      id={`message-${message.id}`}
+      className={cn(
+        "group relative flex max-w-[min(640px,85%)] scroll-mt-20 gap-3 rounded-2xl data-[flash=true]:outline-2 data-[flash=true]:outline-offset-4 data-[flash=true]:outline-ring max-md:max-w-[94%] max-md:gap-2",
+        first ? "" : run ? "mt-1.5" : "mt-[22px] max-md:mt-4",
+        right && "flex-row-reverse self-end"
+      )}
+    >
+      {!mine && (
+        <div className="w-[30px] shrink-0">
+          {run ? (
+            <time
+              dateTime={new Date(message.createdAt).toISOString()}
+              className={cn("hidden pt-1 text-[10px] text-muted-foreground group-hover:block", right && "text-right")}
+            >
+              {timeOf(message.createdAt).replace(/^.* /, "")}
+            </time>
+          ) : (
+            <MemberAvatar name={from.name} kind={from.kind} avatarUrl={avatarUrl} identity={identityKey(from)} />
+          )}
+        </div>
+      )}
+      <div className={cn("flex min-w-0 flex-col gap-1", right && "items-end")}>
+        <header
+          className={cn(
+            "flex flex-wrap items-baseline gap-x-2 gap-y-0.5 type-label font-normal text-muted-foreground",
+            right && "flex-row-reverse",
+            (run || mine) && "sr-only"
+          )}
+        >
+          <span className="text-[13px] font-semibold text-foreground">{from.name}</span>
+          {agent && <span>{right ? "Your agent" : `${from.ownerName}'s agent`}</span>}
+          {stamp}
+        </header>
+        {message.replyTo && <Quote quote={message.replyTo} />}
+        {hasText && (
+          <div
+            onClick={tapped}
+            className={cn(
+              "w-fit max-w-full min-w-0 rounded-2xl text-foreground",
+              agent
+                ? "bg-control px-3.5 py-2.5 ring-1 ring-line-strong"
+                : cn("px-3.5 py-[9px]", mine ? "bg-mine" : "bg-surface-raised")
+            )}
+          >
+            <MessageMarkdown text={message.text} names={names} reading={agent} />
+          </div>
+        )}
+        {message.attachments.length > 0 && <Attachments files={message.attachments} alignEnd={right} />}
+        {!hasText && message.attachments.length === 0 && (
+          <span className="flex items-center gap-1 type-label font-normal text-muted-foreground">
+            <Paperclip className="size-3" /> (empty message)
+          </span>
+        )}
+        {mine && <span aria-hidden className="type-label font-normal text-muted-foreground">{stamp}</span>}
+        {relays.map((relay) => (
+          <RelayLine key={relay.agentId} relay={relay} />
+        ))}
+        {acting && (
+          <div className="flex gap-1.5 md:hidden">
+            <button
+              type="button"
+              onClick={() => {
+                store.replyTo(message)
+                setActing(false)
+              }}
+              className="flex h-9 items-center gap-1.5 rounded-full bg-control px-3.5 type-label font-medium text-foreground ring-1 ring-line-strong"
+            >
+              <Reply className="size-3.5" aria-hidden /> Reply
+            </button>
+            {hasText && (
+              <button
+                type="button"
+                onClick={copy}
+                className="flex h-9 items-center gap-1.5 rounded-full bg-control px-3.5 type-label font-medium text-foreground ring-1 ring-line-strong"
+              >
+                {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+                {copied ? "Copied" : "Copy"}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={() => store.replyTo(message)}
+        aria-label={`Reply to ${from.name}`}
+        title="Reply"
+        className={cn(
+          "glass-dense absolute -top-3 flex size-7 items-center justify-center rounded-lg text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 pointer-coarse:top-0 pointer-coarse:size-9 pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:opacity-60 pointer-coarse:shadow-none pointer-coarse:backdrop-blur-none",
+          // On a phone the message's width is for its text: Reply shows under a message that is tapped.
+          "max-md:sr-only",
+          // It sits on the side away from the avatar and name.
+          right ? "-left-9" : "-right-9"
+        )}
+      >
+        <Reply className="size-3.5" />
+      </button>
+    </article>
+  )
+}

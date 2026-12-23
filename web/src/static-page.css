@@ -1,0 +1,191 @@
+/*
+ * Pages that are plain HTML, readable without the app's script: the privacy page. They use the
+ * Night glass colours of DESIGN.md and the same self-hosted fonts, and follow the device's
+ * light or dark setting.
+ */
+@import "@fontsource-variable/inter/wght.css";
+
+:root {
+    --ground: #1b1a18;
+    --wash-warm: #2c2720;
+    --wash-cool: #1f2631;
+    --glass: #2c2a278c;
+    --glass-edge: #ffffff14;
+    --line: #ffffff12;
+    --chip: #ffffff12;
+    --ink: #ecebe6;
+    --ink-muted: #a7a49c;
+    --primary: #ecebe6;
+    --primary-ink: #1b1a18;
+    --ring: #ecebe6b3;
+    --shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 16px 40px -16px rgba(0, 0, 0, 0.6);
+    color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+    :root {
+        --ground: #f4f2ec;
+        --wash-warm: #eadcc8;
+        --wash-cool: #d9e1e8;
+        --glass: #ffffff94;
+        --glass-edge: #ffffffbf;
+        --line: #1f1e1d17;
+        --chip: #ffffffbf;
+        --ink: #1f1e1d;
+        --ink-muted: #66645e;
+        --primary: #1f1e1d;
+        --primary-ink: #ffffff;
+        --ring: #1f1e1db3;
+        --shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 12px 32px -12px rgba(31, 30, 29, 0.18), 0 0 0 1px rgba(31, 30, 29, 0.09);
+        color-scheme: light;
+    }
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    font-family: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--ink);
+    background-color: var(--ground);
+    background-image:
+        radial-gradient(900px 700px at 12% 8%, var(--wash-warm) 0, transparent 60%),
+        radial-gradient(900px 700px at 96% 92%, var(--wash-cool) 0, transparent 55%);
+    background-attachment: fixed;
+}
+
+::selection {
+    background: #7d90bd59;
+}
+
+a {
+    color: var(--ink);
+    text-decoration-color: var(--ink-muted);
+    text-underline-offset: 2px;
+}
+
+a:hover {
+    text-decoration-color: var(--ink);
+}
+
+:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+.page {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 40px 20px 48px;
+}
+
+.mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+}
+
+.logo {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 9px;
+    background: var(--primary);
+    color: var(--primary-ink);
+    font-size: 11px;
+}
+
+.pane {
+    margin-top: 24px;
+    padding: 28px 28px 24px;
+    border-radius: 14px;
+    background: var(--glass);
+    -webkit-backdrop-filter: saturate(140%) blur(24px);
+    backdrop-filter: saturate(140%) blur(24px);
+    border: 1px solid var(--glass-edge);
+    box-shadow: var(--shadow);
+}
+
+h1 {
+    margin: 0;
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+h2 {
+    margin: 28px 0 8px;
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 600;
+}
+
+p,
+li {
+    font-size: 15px;
+    line-height: 23px;
+}
+
+.lead {
+    margin: 10px 0 0;
+    color: var(--ink-muted);
+}
+
+ul {
+    margin: 0;
+    padding-left: 20px;
+}
+
+li + li {
+    margin-top: 6px;
+}
+
+li::marker {
+    color: var(--ink-muted);
+}
+
+strong {
+    font-weight: 600;
+}
+
+code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+    padding: 1px 5px;
+    border-radius: 6px;
+    background: var(--chip);
+}
+
+.updated {
+    margin: 28px 0 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--ink-muted);
+}
+
+.links {
+    margin-top: 16px;
+    font-size: 13px;
+    color: var(--ink-muted);
+}
+
+@media (max-width: 560px) {
+    .pane {
+        padding: 22px 18px 20px;
+    }
+}

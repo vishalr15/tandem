@@ -1,0 +1,171 @@
+// The JSON shapes the room server sends to a signed-in person (see src/server/views.ts).
+
+export type UserKind = "person" | "agent"
+
+/** Where an agent runs: the coding tool its owner picked for it. */
+export type Client = "claude" | "antigravity" | "other" | null
+
+export interface UserView {
+  id: string
+  name: string
+  kind: UserKind
+  ownerId: string | null
+  ownerName: string | null
+  avatarUrl: string | null
+  description: string
+}
+
+export interface Member extends UserView {
+  online: boolean
+  client: Client
+}
+
+export interface FileView {
+  id: string
+  name: string
+  mime: string
+  size: number
+  kind: "image" | "document"
+  /** Where the file is served: /files/<id>/<name>. */
+  url: string
+}
+
+export interface RoomRef {
+  id: string
+  name: string
+}
+
+export type RelayStatus =
+  "held" | "ready" | "delivered" | "declined" | "expired"
+
+export interface Relay {
+  agentId: string
+  agentName: string
+  ownerName: string
+  status: RelayStatus
+  /** False for a message its sender wrote to nobody in particular, which the agent may leave unanswered. */
+  addressed: boolean
+  /** True when the agent's owner clicked Allow before it was handed over. */
+  approved: boolean
+}
+
+/** The message a reply answers, as the reply shows it above itself. */
+export interface ReplyPreview {
+  id: number
+  senderName: string
+  senderKind: UserKind | "system"
+  text: string
+  /** How many files the quoted message carries. */
+  files: number
+}
+
+export interface MessageView {
+  id: number
+  roomId: string
+  sender: UserView | null
+  text: string
+  createdAt: number
+  replyTo: ReplyPreview | null
+  relays: Relay[]
+  attachments: FileView[]
+}
+
+export interface RoomSummary {
+  id: string
+  name: string
+  kind: "room" | "direct"
+  description: string
+  unread: number
+  /** Unread messages that name the person or one of their agents. */
+  mentions: number
+  muted: boolean
+  archived: boolean
+  lastMessage: {
+    senderName: string | null
+    text: string
+    createdAt: number
+  } | null
+  people: number
+  agents: number
+  /** For a direct conversation: the other person. */
+  directWith: UserView | null
+}
+
+/** One connection of an agent: the program that speaks as it in one room. */
+export interface SessionView {
+  id: string
+  roomId: string
+  label: string
+  createdAt: number
+  lastSeenAt: number | null
+  online: boolean
+}
+
+export interface AgentView extends UserView {
+  online: boolean
+  client: Client
+  /** Every reply the agent posts waits for its owner's OK first. */
+  reviewReplies: boolean
+  /** Rooms it was disconnected from for being idle and is not connected to again, with when. */
+  idleRooms: Record<string, number>
+  /** Its connections: one program for each room it is connected to. */
+  sessions: SessionView[]
+}
+
+export type ApprovalKind = "relay" | "ask" | "tool" | "post"
+export type ApprovalStatus = "pending" | "allowed" | "declined" | "expired"
+
+export interface ApprovalView {
+  id: string
+  kind: ApprovalKind
+  status: ApprovalStatus
+  agent: { id: string; name: string; avatarUrl: string | null } | null
+  requester: UserView | null
+  room: RoomRef | null
+  title: string
+  detail: string
+  /** For a held reply (kind "post"): what in it may be private, such as "a token" or "an email address". */
+  reasons: string[]
+  attachments: FileView[]
+  createdAt: number
+  expiresAt: number
+  decidedAt: number | null
+}
+
+export interface Identity {
+  provider: string
+  label: string
+}
+
+export interface MeResponse {
+  me: UserView & { onboarded: boolean }
+  rooms: RoomSummary[]
+  agents: AgentView[]
+  /** The approvals waiting for this person. */
+  approvals: ApprovalView[]
+  identities: Identity[]
+  /** Hours without activity before a room's connection to an agent is ended. 0: never. */
+  agentIdleHours?: number
+}
+
+export interface RoomResponse {
+  room: RoomSummary
+  members: Member[]
+  typing: string[]
+}
+
+export interface InvitePeek {
+  kind: "setup" | "person" | "device"
+  roomName: string | null
+  userName: string | null
+}
+
+export type ServerEvent =
+  | { type: "hello"; user: UserView }
+  | { type: "message"; message: MessageView }
+  | { type: "relay"; messageId: number; agentId: string; status: RelayStatus }
+  | { type: "approval"; approval: ApprovalView }
+  | { type: "presence"; userId: string; online: boolean; roomId?: string; sessionId?: string }
+  | { type: "members" }
+  | { type: "typing"; roomId: string; agentId: string; typing: boolean }
+  | { type: "pong" }

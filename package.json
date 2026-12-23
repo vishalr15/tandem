@@ -1,0 +1,36 @@
+{
+  "name": "tandem",
+  "license": "MIT",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A small self-hosted chat room for people and their coding agents, where each person approves what their own agent does.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server/main.ts",
+    "build": "npm run build:server && npm run build:web",
+    "build:server": "tsc -p tsconfig.build.json",
+    "build:web": "cd web && npm ci && npm run build",
+    "start": "node dist/server/main.js",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "admin": "tsx src/server/cli.ts",
+    "demo": "tsx scripts/demo.ts",
+    "scripted-agent": "tsx scripts/scripted-agent.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "better-sqlite3": "^12.11.1",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^20.19.43",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}

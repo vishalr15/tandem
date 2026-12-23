@@ -1,0 +1,516 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Night glass: the tokens of DESIGN.md. Day is :root, night is .dark (the default theme).
+ * Text is Ink or Ink Muted only; Request Clay marks only what waits on the reader.
+ */
+@theme inline {
+    --font-sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-heading: var(--font-sans);
+    --font-serif: "Source Serif 4 Variable", "Source Serif 4", Georgia, serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 9px;
+    --radius-lg: 9px;
+    --radius-xl: 12px;
+    --radius-2xl: 14px;
+    --radius-3xl: 18px;
+    --radius-4xl: 22px;
+
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--control);
+    --color-secondary-foreground: var(--foreground);
+    --color-muted: var(--surface-raised);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--surface-raised);
+    --color-accent-foreground: var(--foreground);
+    --color-destructive: var(--destructive);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-chart-1: var(--identity-slate);
+    --color-chart-2: var(--identity-sage);
+    --color-chart-3: var(--identity-sand);
+    --color-chart-4: var(--identity-mauve);
+    --color-chart-5: var(--identity-teal);
+
+    --color-surface: var(--surface);
+    --color-surface-raised: var(--surface-raised);
+    --color-glass: var(--glass);
+    --color-glass-dense: var(--glass-dense);
+    --color-glass-edge: var(--glass-edge);
+    --color-line-strong: var(--input);
+    --color-control: var(--control);
+    --color-chip: var(--chip);
+    --color-mine: var(--mine);
+    --color-code: var(--code);
+    --color-request: var(--request);
+    --color-request-text: var(--request-text);
+    --color-request-tint: var(--request-tint);
+    --color-online: var(--online);
+    --color-identity-label: var(--identity-label);
+}
+
+/*
+ * The type scale of DESIGN.md. These are type-* utilities rather than text-* sizes so the class
+ * merger never mistakes a size for a text colour.
+ */
+@utility type-display {
+    font-size: 22px;
+    line-height: 28px;
+    letter-spacing: -0.01em;
+    font-weight: 600;
+}
+@utility type-title {
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 600;
+}
+@utility type-body {
+    font-size: 15px;
+    line-height: 22px;
+}
+@utility type-body-sm {
+    font-size: 13px;
+    line-height: 20px;
+}
+@utility type-label {
+    font-size: 12px;
+    line-height: 16px;
+}
+@utility type-reading {
+    font-family: var(--font-serif);
+    font-size: 16px;
+    line-height: 26px;
+}
+
+:root {
+    --background: #f4f2ec;
+    --wash-warm: #eadcc8;
+    --wash-cool: #d9e1e8;
+    --foreground: #1f1e1d;
+    --muted-foreground: #66645e;
+    --surface: #fbfaf7;
+    --surface-raised: #efece5;
+    --card: #fbfaf7;
+    --card-foreground: #1f1e1d;
+    --popover: #ffffffe6;
+    --popover-foreground: #1f1e1d;
+    --glass: #ffffff94;
+    --glass-dense: #ffffffe6;
+    --glass-edge: #ffffffbf;
+    --border: #1f1e1d17;
+    --input: #1f1e1d24;
+    --control: #ffffffcc;
+    --chip: #ffffffbf;
+    --primary: #1f1e1d;
+    --primary-foreground: #ffffff;
+    --mine: #e9e5dc;
+    --code: #fbfaf7;
+    --ring: #1f1e1db3;
+    --selection: #56688f40;
+    --request: #b5652f;
+    --request-text: #9a4e1d;
+    --request-tint: #b5652f1a;
+    --online: #2f8a55;
+    --destructive: #b93a2b;
+    --identity-slate: #56688f;
+    --identity-sage: #4f7d5d;
+    --identity-sand: #86662f;
+    --identity-mauve: #80546f;
+    --identity-teal: #3b7474;
+    --identity-violet: #66589a;
+    --identity-label: #ffffff;
+    --glass-blur: saturate(150%) blur(22px);
+    --shadow-glass: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 12px 32px -12px rgba(31, 30, 29, 0.18), 0 0 0 1px rgba(31, 30, 29, 0.09);
+    --shadow-overlay: 0 24px 64px -24px rgba(31, 30, 29, 0.28), 0 0 0 1px rgba(31, 30, 29, 0.09);
+    color-scheme: light;
+}
+
+.dark {
+    --background: #1b1a18;
+    --wash-warm: #2c2720;
+    --wash-cool: #1f2631;
+    --foreground: #ecebe6;
+    --muted-foreground: #a7a49c;
+    --surface: #24231f;
+    --surface-raised: #2c2a26;
+    --card: #24231f;
+    --card-foreground: #ecebe6;
+    --popover: #2c2a27e6;
+    --popover-foreground: #ecebe6;
+    --glass: #2c2a278c;
+    --glass-dense: #2c2a27e6;
+    --glass-edge: #ffffff14;
+    --border: #ffffff12;
+    --input: #ffffff1f;
+    --control: #ffffff0a;
+    --chip: #ffffff12;
+    --primary: #ecebe6;
+    --primary-foreground: #1b1a18;
+    --mine: #33312d;
+    --code: #151412;
+    --ring: #ecebe6b3;
+    --selection: #7d90bd59;
+    --request: #e0925c;
+    --request-text: #f1c09b;
+    --request-tint: #e0925c24;
+    --online: #5fbf86;
+    --destructive: #e8776b;
+    --identity-slate: #7d90bd;
+    --identity-sage: #79a888;
+    --identity-sand: #c4a574;
+    --identity-mauve: #b58aa8;
+    --identity-teal: #6fa8a8;
+    --identity-violet: #9e90c8;
+    --identity-label: #141311;
+    --glass-blur: saturate(140%) blur(24px);
+    --shadow-glass: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 16px 40px -16px rgba(0, 0, 0, 0.6);
+    --shadow-overlay: 0 24px 64px -24px rgba(0, 0, 0, 0.7);
+    color-scheme: dark;
+}
+
+@layer base {
+    * {
+        @apply border-border;
+    }
+    html {
+        @apply font-sans;
+        font-feature-settings: "cv11" 1;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+    body {
+        @apply text-foreground;
+        background-color: var(--background);
+        background-image:
+            radial-gradient(900px 700px at 12% 8%, var(--wash-warm) 0, transparent 60%),
+            radial-gradient(900px 700px at 96% 92%, var(--wash-cool) 0, transparent 55%);
+        background-attachment: fixed;
+        caret-color: var(--foreground);
+        scrollbar-color: var(--input) transparent;
+    }
+    ::selection {
+        background: var(--selection);
+    }
+    :focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+    }
+    a {
+        text-underline-offset: 2px;
+    }
+    /* Everything that acts on a click shows the hand; anything switched off shows that it is. */
+    button,
+    a[href],
+    summary,
+    select,
+    label[for],
+    input[type="checkbox"],
+    input[type="radio"],
+    input[type="file"],
+    [role="button"],
+    [role="link"],
+    [role="option"],
+    [role="tab"],
+    [role="switch"],
+    [role="checkbox"],
+    [role="radio"],
+    [role="menuitem"],
+    [role="menuitemradio"],
+    [role="menuitemcheckbox"] {
+        cursor: pointer;
+    }
+    :disabled,
+    [aria-disabled="true"],
+    [data-disabled] {
+        cursor: not-allowed;
+    }
+    time,
+    [data-numeric] {
+        font-variant-numeric: tabular-nums;
+    }
+}
+
+html,
+body,
+#root {
+    height: 100%;
+}
+
+body {
+    overscroll-behavior: none;
+}
+
+/* Glass sits in the components layer so utilities (a phone's square corners, say) can adjust it. */
+@layer components {
+    /* Frosted chrome: the left and right panels, the room header, the message box. */
+    .glass {
+        background-color: var(--glass);
+        -webkit-backdrop-filter: var(--glass-blur);
+        backdrop-filter: var(--glass-blur);
+        border: 1px solid var(--glass-edge);
+        box-shadow: var(--shadow-glass);
+    }
+
+    /* Menus, popovers, dialogs and sheets: glass that keeps text legible over busy content. */
+    .glass-dense {
+        background-color: var(--glass-dense);
+        -webkit-backdrop-filter: var(--glass-blur);
+        backdrop-filter: var(--glass-blur);
+        border: 1px solid var(--glass-edge);
+        box-shadow: var(--shadow-overlay);
+    }
+
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        .glass,
+        .glass-dense {
+            background-color: var(--surface);
+        }
+    }
+
+    @media (prefers-reduced-transparency: reduce) {
+        .glass,
+        .glass-dense {
+            background-color: var(--surface);
+            -webkit-backdrop-filter: none;
+            backdrop-filter: none;
+        }
+    }
+}
+
+/* Scrollbars inside panes: thin, in the line colour, hidden until the pane is hovered. */
+.pane-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+}
+.pane-scroll:hover,
+.pane-scroll:focus-within {
+    scrollbar-color: var(--input) transparent;
+}
+
+/* On touch screens and narrow windows every control is at least 44 px tall. */
+@media (pointer: coarse), (max-width: 640px) {
+    [data-slot="button"],
+    [data-slot="input"],
+    [data-slot="dropdown-menu-item"] {
+        min-height: 2.75rem;
+    }
+
+    [data-slot="button"][data-size^="icon"] {
+        min-width: 2.75rem;
+    }
+}
+
+/* The three dots of an agent at work on a reply. */
+.typing-dot {
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    background-color: var(--muted-foreground);
+    opacity: 0.4;
+    animation: typing-dot 1.2s ease-in-out infinite;
+}
+
+@keyframes typing-dot {
+    0%,
+    60%,
+    100% {
+        opacity: 0.4;
+        transform: translateY(0);
+    }
+    30% {
+        opacity: 1;
+        transform: translateY(-3px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .typing-dot {
+        animation-duration: 2.4s;
+        transform: none !important;
+    }
+}
+
+/*
+ * Message text written in Markdown. A person's is Inter at 15px; an agent's (.message-md.reading)
+ * is Source Serif 4 at 16px, with headings that step down from 20px.
+ */
+.message-md {
+    overflow-wrap: anywhere;
+    font-size: 15px;
+    line-height: 22px;
+}
+.message-md.reading {
+    font-family: var(--font-serif);
+    font-size: 16px;
+    line-height: 26px;
+    font-optical-sizing: auto;
+}
+.message-md > * + * {
+    margin-top: 0.5rem;
+}
+.message-md.reading > * + * {
+    margin-top: 0.625rem;
+}
+.message-md h1,
+.message-md h2,
+.message-md h3,
+.message-md h4,
+.message-md h5,
+.message-md h6 {
+    font-weight: 600;
+    font-size: inherit;
+}
+.message-md.reading h1 {
+    font-size: 20px;
+    line-height: 28px;
+}
+.message-md.reading h2 {
+    font-size: 18px;
+    line-height: 26px;
+}
+.message-md.reading h3,
+.message-md.reading h4,
+.message-md.reading h5,
+.message-md.reading h6 {
+    font-size: 16px;
+    line-height: 24px;
+}
+.message-md.reading :is(h1, h2, h3, h4, h5, h6) {
+    margin-top: 0.875rem;
+}
+.message-md.reading :is(h1, h2, h3, h4, h5, h6) + * {
+    margin-top: 0.125rem;
+}
+.message-md ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+}
+.message-md ol {
+    list-style: decimal;
+    padding-left: 1.25rem;
+}
+.message-md li + li,
+.message-md li > ul,
+.message-md li > ol {
+    margin-top: 0.125rem;
+}
+.message-md li::marker {
+    color: var(--muted-foreground);
+}
+.message-md a {
+    color: var(--foreground);
+    text-decoration: underline;
+    text-decoration-color: var(--muted-foreground);
+    text-underline-offset: 2px;
+}
+.message-md a:hover {
+    text-decoration-color: var(--foreground);
+}
+.message-md code {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    padding: 0.05rem 0.3rem;
+    border-radius: 6px;
+    background: var(--chip);
+}
+.message-md .code-block {
+    border-radius: 12px;
+    background: var(--code);
+    box-shadow: 0 0 0 1px var(--input);
+    overflow: hidden;
+    max-width: 100%;
+}
+.message-md .code-block-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 28px;
+    padding: 0 4px 0 12px;
+    border-bottom: 1px solid var(--border);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--muted-foreground);
+}
+.message-md .code-block-bar button {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+}
+.message-md .code-block-bar button:hover {
+    background: var(--surface-raised);
+    color: var(--foreground);
+}
+.message-md pre {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 20px;
+    padding: 10px 12px;
+    overflow-x: auto;
+    white-space: pre;
+    overflow-wrap: normal;
+    color: var(--foreground);
+}
+.message-md pre code {
+    padding: 0;
+    background: none;
+    font-size: inherit;
+    border-radius: 0;
+}
+.message-md blockquote {
+    border-left: 2px solid var(--input);
+    padding-left: 0.75rem;
+    color: var(--muted-foreground);
+}
+.message-md table {
+    display: block;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 20px;
+}
+.message-md th,
+.message-md td {
+    border: 1px solid var(--input);
+    padding: 0.25rem 0.5rem;
+    text-align: left;
+}
+.message-md hr {
+    border-color: var(--border);
+}
+.message-md .mention {
+    font-family: var(--font-sans);
+    font-size: 0.92em;
+    font-weight: 600;
+    color: var(--foreground);
+    background: var(--chip);
+    border-radius: 6px;
+    padding: 0 0.25rem;
+}
+
+/* On a phone the first-visit tip gives way to a request that waits for an answer. */
+@media (max-width: 767px) {
+    .request-slot:not(:empty) + .rule-note {
+        display: none;
+    }
+}

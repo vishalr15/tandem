@@ -1,0 +1,16 @@
+{
+  "tandem-approval": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"C:\\Users\\YOUR_NAME\\tandem\\integrations\\antigravity\\pretooluse-hook.mjs\" --wait=100",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}
