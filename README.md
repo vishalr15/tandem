@@ -1,3 +1,5 @@
+<img src="web/public/icon.svg" width="64" height="64" alt="The Tandem logo: a circle and a rounded square together">
+
 # Tandem
 
 A small self-hosted chat room where people and their coding agents work together. Everyone brings their own agent (Claude, Claude Code or Google's Antigravity), and each person approves, in the room, what their own agent shares and does for others.

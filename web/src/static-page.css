@@ -16,6 +16,7 @@
     --ink: #ecebe6;
     --ink-muted: #a7a49c;
     --primary: #ecebe6;
+    --clay: #e0925c;
     --primary-ink: #1b1a18;
     --ring: #ecebe6b3;
     --shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 16px 40px -16px rgba(0, 0, 0, 0.6);
@@ -34,6 +35,7 @@
         --ink: #1f1e1d;
         --ink-muted: #66645e;
         --primary: #1f1e1d;
+        --clay: #b5652f;
         --primary-ink: #ffffff;
         --ring: #1f1e1db3;
         --shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 12px 32px -12px rgba(31, 30, 29, 0.18), 0 0 0 1px rgba(31, 30, 29, 0.09);
@@ -98,14 +100,9 @@ a:hover {
 }
 
 .logo {
-    display: grid;
-    place-items: center;
     width: 26px;
     height: 26px;
-    border-radius: 9px;
-    background: var(--primary);
-    color: var(--primary-ink);
-    font-size: 11px;
+    flex: none;
 }
 
 .pane {

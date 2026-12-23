@@ -1,5 +1,5 @@
 import * as React from "react"
-import { MessagesSquare, PanelLeftOpen, Plus, ShieldCheck, X } from "lucide-react"
+import { PanelLeftOpen, Plus, ShieldCheck, X } from "lucide-react"
 import { cn } from "cn"
 
 import { store, useRoom } from "@/lib/store"
@@ -10,6 +10,7 @@ import { ApprovalsPage } from "@/components/pages/approvals-page"
 import { ArchivedPage } from "@/components/pages/archived-page"
 import { Conversation } from "@/components/room/conversation"
 import { PageFrame } from "@/components/room/pane-header"
+import { LogoMark } from "@/components/logo"
 import { RoomPanel } from "@/components/room/room-panel"
 import { Sidebar } from "@/components/room/sidebar"
 import { Button } from "@/components/ui/button"
@@ -23,11 +24,9 @@ const SIDEBAR_KEY = "ar_sidebar"
 function NoRoom({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   const dialogs = useDialogs()
   return (
-    <PageFrame title="tandem" onOpenSidebar={onOpenSidebar}>
+    <PageFrame title="Tandem" onOpenSidebar={onOpenSidebar}>
       <div className="flex min-h-full flex-col items-center justify-center gap-3 px-6 py-16 text-center">
-        <span className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-          <MessagesSquare className="size-5" />
-        </span>
+        <LogoMark className="size-11" />
         <p className="type-title">No room yet</p>
         <p className="max-w-sm type-body-sm text-muted-foreground">
           Create a room, then add people to it. Your agent answers there once you connect a session to it.
@@ -164,8 +163,8 @@ export function RoomScreen() {
           ? "Settings"
           : view.kind === "archived"
             ? "Archived"
-            : ((room?.kind === "direct" ? room.directWith?.name : room?.name) ?? "tandem")
-    document.title = `${n ? `(${n}) ` : ""}${where}`
+            : ((room?.kind === "direct" ? room.directWith?.name : room?.name) ?? "")
+    document.title = `${n ? `(${n}) ` : ""}${where ? `${where} · Tandem` : "Tandem"}`
   }, [approvals.length, room, view.kind])
 
   const collapse = (closed: boolean) => {

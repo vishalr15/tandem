@@ -17,7 +17,7 @@ const app = createApp({
 });
 const port = await app.listen(config.port, config.host);
 
-console.log(`tandem is listening on http://${config.host}:${port}`);
+console.log(`Tandem is listening on http://${config.host}:${port}`);
 console.log(`database: ${config.dbPath}`);
 if (!existsSync(join(WEB_DIR, 'index.html'))) {
   console.log(`\nThe web page is not built, so browsers get "Not found". Run: npm run build`);

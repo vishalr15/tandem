@@ -50,7 +50,7 @@ function ClaudeSteps({ link }: { link: string }) {
         are not.
       </p>
       <p className="type-label text-muted-foreground">
-        Needs the tandem plugin in that session. Its install steps are in
+        Needs the Tandem plugin in that session. Its install steps are in
         the project's README, under "Claude: the plugin".
       </p>
     </div>
@@ -71,7 +71,7 @@ function AntigravitySteps({ link }: { link: string }) {
         <span className="font-medium">Antigravity</span>: in Antigravity, in
         the project the agent should work in for this room, send
       </p>
-      <Command text={`Set up tandem on this computer by following ${setupUrl}`} label="the message for Antigravity" />
+      <Command text={`Set up Tandem on this computer by following ${setupUrl}`} label="the message for Antigravity" />
       <p className="type-label text-muted-foreground">
         Antigravity opens the page and runs one setup command once you agree.
         It installs Node.js and the Antigravity CLI if they are missing,

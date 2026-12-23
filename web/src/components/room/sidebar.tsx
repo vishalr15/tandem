@@ -8,7 +8,6 @@ import {
   KeyRound,
   LaptopMinimal,
   LogOut,
-  MessagesSquare,
   Monitor,
   Moon,
   PanelLeftClose,
@@ -25,6 +24,7 @@ import { cn } from "cn"
 import { store, useRoom } from "@/lib/store"
 import type { RoomSummary } from "@/lib/types"
 import { useDialogs } from "@/components/dialogs/dialog-host"
+import { Logo } from "@/components/logo"
 import { useTheme, type Theme } from "@/components/theme-provider"
 import { MemberAvatar } from "@/components/room/member-avatar"
 import {
@@ -391,12 +391,7 @@ export function Sidebar({
       )}
     >
       <div className="flex items-center gap-1 pl-1">
-        <span className="flex flex-1 items-center gap-2.5 text-[15px] font-semibold tracking-[-0.01em]">
-          <span className="flex size-[26px] items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <MessagesSquare className="size-3.5" />
-          </span>
-          tandem
-        </span>
+        <Logo className="flex-1" />
         {onCollapse && (
           <Tooltip>
             <TooltipTrigger asChild>

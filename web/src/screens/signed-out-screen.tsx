@@ -54,7 +54,7 @@ export function SignedOutScreen() {
   const [error, setError] = React.useState(note)
 
   React.useEffect(() => {
-    document.title = "tandem"
+    document.title = "Tandem"
   }, [])
 
   if (authRefusal && providers.length > 0) return <CannotSignIn providers={providers} />

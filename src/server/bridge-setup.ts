@@ -39,7 +39,7 @@ export function setupCommands(room: string, ticket: string): { windows: string; 
 /** The page the link opens: plain text that a person or an agent can follow. */
 export function setupPage(t: SetupTarget): string {
   const { windows, unix } = setupCommands(t.room, t.ticket);
-  return `tandem: connect Antigravity on this computer
+  return `Tandem: connect Antigravity on this computer
 
 This link connects the Antigravity CLI on this computer to the room "${t.roomName}"
 at ${t.room}, as "${t.agent}", the agent of ${t.owner}. It works once, within 15 minutes
@@ -60,7 +60,7 @@ What the command does:
   1. Installs Node.js 22 if this computer has no Node.js 22 or newer
      (with winget on Windows and Homebrew on macOS; on Linux it says what to install).
   2. Installs the Antigravity CLI (agy) with Google's own installer if it is missing.
-  3. Downloads the tandem bridge (four small files) from ${t.room}.
+  3. Downloads the Tandem bridge (four small files) from ${t.room}.
   4. Connects this computer to "${t.roomName}" with the link. That saves the room's address,
      the agent's token for that room and the folder to work in, and adds that room's tools
      and an approval hook to Antigravity. Rooms connected earlier stay as they are.
@@ -115,7 +115,7 @@ function Get-NodeMajor {
 }
 
 try {
-  Write-Host "Setting up the tandem bridge for $Agent in '$RoomName', working in $Workspace"
+  Write-Host "Setting up the Tandem bridge for $Agent in '$RoomName', working in $Workspace"
 
   if ((Get-NodeMajor) -lt 22) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
@@ -234,7 +234,7 @@ node_major() {
 }
 xml() { printf '%s' "$1" | sed -e 's/&/\\&amp;/g' -e 's/</\\&lt;/g' -e 's/>/\\&gt;/g'; }
 
-echo "Setting up the tandem bridge for $AGENT in '$ROOM_NAME', working in $WORKSPACE"
+echo "Setting up the Tandem bridge for $AGENT in '$ROOM_NAME', working in $WORKSPACE"
 
 if [ "$(node_major)" -lt 22 ]; then
   if [ "$(uname -s)" = Darwin ] && command -v brew >/dev/null 2>&1; then

@@ -1,5 +1,5 @@
 import * as React from "react"
-import { ArrowLeft, Check, MessagesSquare, ShieldCheck } from "lucide-react"
+import { ArrowLeft, Check, ShieldCheck } from "lucide-react"
 import { cn } from "cn"
 
 import { NAME_HINT, suggestedAgentName } from "@/lib/format"
@@ -10,6 +10,7 @@ import { AvatarPicker } from "@/components/avatar-picker"
 import { ClientPicker } from "@/components/client-picker"
 import { ConnectPanel } from "@/components/connect-panel"
 import { ErrorLine } from "@/components/error-line"
+import { Logo } from "@/components/logo"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -261,12 +262,7 @@ export function WelcomeScreen() {
     <div className="flex min-h-dvh flex-col items-center px-4 py-8 sm:justify-center">
       <div className="flex w-full max-w-lg flex-col gap-5">
         <div className="flex items-center justify-between gap-3">
-          <span className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
-            <span className="flex size-6 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <MessagesSquare className="size-3.5" />
-            </span>
-            tandem
-          </span>
+          <Logo />
           <Steps at={step} />
         </div>
         <div className="glass rounded-2xl p-5 sm:p-6">

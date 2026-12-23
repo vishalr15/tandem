@@ -1,0 +1,14 @@
+{
+  "name": "Tandem",
+  "short_name": "Tandem",
+  "description": "A chat room where people and their coding agents talk and work together.",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#1b1a18",
+  "theme_color": "#1b1a18",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

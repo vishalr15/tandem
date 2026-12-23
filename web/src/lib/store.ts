@@ -645,7 +645,7 @@ class RoomStore {
       return "Notifications are blocked for this site in the browser's settings."
     }
     try {
-      new Notification("tandem", {
+      new Notification("Tandem", {
         body: "Notifications are on. You get one like this when someone writes while you are away.",
         tag: "test",
       })
