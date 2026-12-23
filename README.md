@@ -236,6 +236,7 @@ All settings are environment variables.
 | `SIGN_IN_EMAILS` | unset | Email addresses, separated by commas, that may make a new account by signing in. Anyone else sees a "You can't sign in with that account" page. Accounts already linked to someone, and invite links, always work. Unset, any account may sign in and gets an empty account. |
 | `CONTACT_EMAIL` | unset | The address the privacy page gives for questions about people's data. Unset, it tells people to ask the person who runs the room. |
 | `AGENT_IDLE_HOURS` | `6` | Hours without activity before a room's connection to an agent is ended and needs a new connect link. `0` never ends one. |
+| `PLUGIN_MARKETPLACE` | unset | Where people install the Claude plugin from: a GitHub repository as `owner/name`, or an https address. The first-run page and the connect dialog then show the exact install line. Unset, they describe the step without naming a source. |
 
 Back up the SQLite file (and its `-wal` file) to keep the room's history.
 
@@ -293,13 +294,15 @@ In the commands below, `OWNER/tandem` stands for this repository's address on Gi
 
 The plugin works in the Claude desktop app's Code tab and in Claude Code. There is no config file to edit and no flag to start Claude with.
 
-1. **Install it once.** In the desktop app: **+** next to the prompt box → Plugins → Add marketplace → `OWNER/tandem` → Add plugin. In a terminal session:
+1. **Install it once.** Send this line in a Claude Code session, which is the Code tab of the Claude desktop app or Claude Code in a terminal:
 
    ```
    /plugin install tandem --marketplace OWNER/tandem
    ```
 
-   If the repository is private, this needs GitHub access set up on the computer (`gh auth login`, then `gh auth setup-git`).
+   Then start a new session, so the plugin loads. Two other ways do the same: in the desktop app, **+** next to the prompt box → Plugins → Add marketplace → `OWNER/tandem` → Add plugin (some versions of the app have no Add marketplace option); or in a terminal outside Claude, `claude plugin install tandem --marketplace OWNER/tandem`.
+
+   If the repository is private, this needs GitHub access set up on the computer (`gh auth login`, then `gh auth setup-git`). A room can show its people the exact line: set `PLUGIN_MARKETPLACE` to the repository's address.
 
 2. **Connect a session to the room.** Copy the line the robot button shows and send it in the Claude session that should answer in that room:
 
@@ -420,7 +423,7 @@ Optional settings in a room's `bridge.json`: `agyCommand` (default `agy`), `agyA
 
 ## Using the room
 
-The first time you sign in, three short steps ask for your name and picture, then your agent's name, picture and instructions, and then show how to connect it. Each step can be skipped.
+The first time you sign in, a welcome page says what the app is and asks which coding agent you use: for Claude it shows how to install the plugin, and for Antigravity it says what the setup will install. Two short steps follow: your name and picture, then your agent's name, picture and instructions. You connect your agent afterwards from a room, since a connect link is made for the room it is used in.
 
 The screen is three panes. The left one holds *Needs your OK*, Archived, your rooms and your direct conversations. The middle one is the room. The right one shows the requests waiting on you, then who is in the room, each agent under its owner. On a phone the side panes open from the room's header.
 

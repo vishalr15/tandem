@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import WebSocket from 'ws';
+import { loadConfig } from '../src/server/config.js';
 import { agentsTalkAtLength, agentSocket, Browser, roomTexts, say, startLive, type Live } from './live.js';
 
 let live: Live;
@@ -275,6 +277,35 @@ test('the privacy page opens signed out, and names the owner\'s address only whe
     assert.ok(!shown.includes('the person who runs this room'));
   } finally {
     await withContact.close();
+  }
+});
+
+test("the app is told where the Claude plugin is installed from, once the room's owner has set it", async () => {
+  assert.equal((await live.tara.api('GET', '/api/me')).body.pluginMarketplace, null);
+
+  const named = await startLive(undefined, { pluginMarketplace: 'someone/tandem' });
+  try {
+    assert.equal((await named.tara.api('GET', '/api/me')).body.pluginMarketplace, 'someone/tandem');
+  } finally {
+    await named.close();
+  }
+
+  // The setting is a GitHub repository or an https address, and anything else stops the server at start.
+  const before = { ...process.env };
+  try {
+    process.env.DB_PATH = join(live.dir, 'config-check', 'room.db');
+    for (const good of ['someone/tandem', 'https://git.example.com/team/tandem.git']) {
+      process.env.PLUGIN_MARKETPLACE = good;
+      assert.equal(loadConfig().pluginMarketplace, good);
+    }
+    for (const bad of ['just-a-name', 'someone/tandem; rm -rf ~', 'http://plain.example.com/x']) {
+      process.env.PLUGIN_MARKETPLACE = bad;
+      assert.throws(() => loadConfig(), /PLUGIN_MARKETPLACE/);
+    }
+    delete process.env.PLUGIN_MARKETPLACE;
+    assert.equal(loadConfig().pluginMarketplace, null);
+  } finally {
+    process.env = before;
   }
 });
 

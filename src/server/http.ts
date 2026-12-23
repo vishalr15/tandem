@@ -39,6 +39,8 @@ export interface HttpDeps {
   contactEmail?: string | null;
   /** Hours without activity before an agent's computer is disconnected, for the page to say. 0: never. */
   agentIdleHours: number;
+  /** Where people install the Claude plugin from, for the page to show. Null: the page names no source. */
+  pluginMarketplace: string | null;
   /** Folder holding the Antigravity bridge's files, which setup scripts download. */
   bridgeDir: string;
 }
@@ -391,6 +393,7 @@ export function createRequestHandler(deps: HttpDeps) {
           approvals: svc.approvalsForOwner(me.id).map((a) => approvalViewForOwner(svc, a)),
           identities: svc.identitiesOf(me.id),
           agentIdleHours: deps.agentIdleHours,
+          pluginMarketplace: deps.pluginMarketplace,
         });
       },
     ],

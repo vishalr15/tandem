@@ -146,6 +146,8 @@ export interface MeResponse {
   identities: Identity[]
   /** Hours without activity before a room's connection to an agent is ended. 0: never. */
   agentIdleHours?: number
+  /** Where the Claude plugin is installed from, when the room's owner has named it. */
+  pluginMarketplace?: string | null
 }
 
 export interface RoomResponse {

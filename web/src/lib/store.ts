@@ -47,6 +47,8 @@ export interface RoomState {
   agents: AgentView[]
   /** Hours without activity before a room's connection to an agent is ended. 0: never. */
   agentIdleHours: number
+  /** Where the Claude plugin is installed from, when the room's owner has named it. */
+  pluginMarketplace: string | null
   /** The approvals waiting for the signed-in person. */
   approvals: ApprovalView[]
   identities: Identity[]
@@ -84,6 +86,7 @@ const initial: RoomState = {
   rooms: [],
   agents: [],
   agentIdleHours: 0,
+  pluginMarketplace: null,
   approvals: [],
   identities: [],
   view: { kind: "room" },
@@ -278,6 +281,7 @@ class RoomStore {
       rooms,
       agents,
       agentIdleHours: data.agentIdleHours ?? 0,
+      pluginMarketplace: data.pluginMarketplace ?? null,
       approvals: data.approvals ?? [],
       identities: data.identities ?? [],
       roomId,

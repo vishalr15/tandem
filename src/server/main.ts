@@ -14,6 +14,7 @@ const app = createApp({
   signInEmails,
   contactEmail: process.env.CONTACT_EMAIL?.trim() || null,
   agentIdleHours: config.agentIdleHours,
+  pluginMarketplace: config.pluginMarketplace,
 });
 const port = await app.listen(config.port, config.host);
 

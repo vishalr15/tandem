@@ -36,6 +36,11 @@ export interface AppOptions {
    * AGENT_IDLE_HOURS; 0 keeps computers connected until their owner unlinks them.
    */
   agentIdleHours?: number;
+  /**
+   * Where people install the Claude plugin from, for the page to show them: a GitHub repository
+   * as owner/name, or an https address. Left out, the page describes the step without naming one.
+   */
+  pluginMarketplace?: string | null;
 }
 
 /** Where `npm run build` puts the web page. */
@@ -77,6 +82,7 @@ export function createApp(opts: AppOptions): App {
     bridgeDir: opts.bridgeDir ?? BRIDGE_DIR,
     contactEmail: opts.contactEmail ?? null,
     agentIdleHours,
+    pluginMarketplace: opts.pluginMarketplace ?? null,
   });
 
   const server = createServer((req, res) => void handle(req, res));

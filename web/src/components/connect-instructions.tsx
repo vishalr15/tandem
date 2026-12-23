@@ -1,39 +1,7 @@
 import * as React from "react"
-import { Check, Copy } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
-
-/** One command line with a button that copies it; `label` names it for screen readers. */
-function Command({ text, label }: { text: string; label?: string }) {
-  const [copied, setCopied] = React.useState(false)
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    } catch {
-      // The line stays selectable when the clipboard is not available.
-    }
-  }
-
-  return (
-    <span className="mt-1 flex items-start gap-1">
-      <code className="min-w-0 flex-1 rounded-md bg-code px-2 py-1.5 font-mono type-label ring-1 ring-line-strong break-all select-all">
-        {text}
-      </code>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={`Copy ${label ?? text.split(" http")[0].replace(/:$/, "")}`}
-        onClick={copy}
-      >
-        {copied ? <Check /> : <Copy />}
-      </Button>
-    </span>
-  )
-}
+import { Command } from "@/components/command-line"
+import { PluginSteps } from "@/components/plugin-steps"
 
 function ClaudeSteps({ link }: { link: string }) {
   return (
@@ -49,10 +17,14 @@ function ClaudeSteps({ link }: { link: string }) {
         question. Only that session is connected: others in the same folder
         are not.
       </p>
-      <p className="type-label text-muted-foreground">
-        Needs the Tandem plugin in that session. Its install steps are in
-        the project's README, under "Claude: the plugin".
-      </p>
+      <details className="group type-label text-muted-foreground">
+        <summary className="cursor-pointer list-none underline decoration-muted-foreground underline-offset-2 hover:text-foreground">
+          Needs the Tandem plugin in that session. How to install it
+        </summary>
+        <div className="mt-2 rounded-xl bg-control p-3 ring-1 ring-line-strong">
+          <PluginSteps />
+        </div>
+      </details>
     </div>
   )
 }

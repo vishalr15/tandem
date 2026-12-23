@@ -23,6 +23,7 @@ services:
       SIGN_IN_EMAILS: ${SIGN_IN_EMAILS:-}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       AGENT_IDLE_HOURS: ${AGENT_IDLE_HOURS:-}
+      PLUGIN_MARKETPLACE: ${PLUGIN_MARKETPLACE:-}
       # Where the database is kept inside the room-data volume.
       DB_PATH: ${DB_PATH:-/data/tandem.db}
     volumes:
