@@ -23,6 +23,9 @@ export default defineConfig({
   },
   // The app, and the privacy page as plain HTML that reads without script.
   build: {
+    // A font stays a file of its own, however small: the page's policy loads fonts from
+    // the app's own address only, which a font written into the stylesheet does not have.
+    assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
     rollupOptions: {
       input: {
         main: resolve(import.meta.dirname, "index.html"),
