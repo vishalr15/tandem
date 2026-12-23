@@ -1,6 +1,5 @@
 import { CenteredPanel } from "@/components/centered-panel"
 import { ConnectInstructions } from "@/components/connect-instructions"
-import { CopyField } from "@/components/copy-field"
 
 /** Shown when a connect link, which is meant for an agent, is opened in a browser. */
 export function PairScreen() {
@@ -14,10 +13,7 @@ export function PairScreen() {
         was made.
       </p>
       {link ? (
-        <>
-          <CopyField text={link} label="Copy link" />
-          <ConnectInstructions link={link} />
-        </>
+        <ConnectInstructions link={link} />
       ) : (
         <p className="type-body-sm text-muted-foreground">
           To make one, open the room and use the robot button at its top.

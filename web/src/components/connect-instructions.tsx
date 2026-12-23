@@ -3,19 +3,30 @@ import * as React from "react"
 import { Command } from "@/components/command-line"
 import { PluginSteps } from "@/components/plugin-steps"
 
-function ClaudeSteps({ link }: { link: string }) {
+/** What a connect line is for and how long it lasts, as the steps of either program need it. */
+interface StepsProps {
+  link: string
+  /** The room's name, when the page knows it. */
+  room?: string
+  /** Minutes the link still works for, when the page knows it. */
+  minutes?: number
+}
+
+function expiryOf(minutes?: number): string {
+  return minutes ? `It works once, for the next ${minutes} minutes. ` : ""
+}
+
+function ClaudeSteps({ link, room, minutes }: StepsProps) {
   return (
     <div className="flex flex-col gap-1 type-body-sm">
       <p>
         <span className="font-medium">Claude</span>: in the Claude session
-        that should answer in this room, send
+        that should answer in {room ?? "this room"}, send
       </p>
       <Command text={`Join this Tandem room: ${link}`} />
       <p className="type-label text-muted-foreground">
-        Claude shows a question naming this room and you as the owner. Choose
-        Connect. Typing /room join and the link does the same without the
-        question. Only that session is connected: others in the same folder
-        are not.
+        {expiryOf(minutes)}Claude asks before it connects: choose Connect.
+        Only that session answers in the room.
       </p>
       <details className="group type-label text-muted-foreground">
         <summary className="cursor-pointer list-none underline decoration-muted-foreground underline-offset-2 hover:text-foreground">
@@ -35,17 +46,17 @@ function setupUrlOf(link: string): string {
   return at < 0 ? link : `${link.slice(0, at)}/connect/antigravity/${link.slice(at + "/pair#".length)}`
 }
 
-function AntigravitySteps({ link }: { link: string }) {
+function AntigravitySteps({ link, room, minutes }: StepsProps) {
   const setupUrl = setupUrlOf(link)
   return (
     <div className="flex flex-col gap-1 type-body-sm">
       <p>
         <span className="font-medium">Antigravity</span>: in Antigravity, in
-        the project the agent should work in for this room, send
+        the project the agent should work in for {room ?? "this room"}, send
       </p>
       <Command text={`Set up Tandem on this computer by following ${setupUrl}`} label="the message for Antigravity" />
       <p className="type-label text-muted-foreground">
-        Antigravity opens the page and runs one setup command once you agree.
+        {expiryOf(minutes)}Antigravity opens the page and runs one setup command once you agree.
         It installs Node.js and the Antigravity CLI if they are missing,
         downloads the bridge from this room, connects it, and keeps it running
         in the background, also after a restart.
@@ -62,22 +73,21 @@ function AntigravitySteps({ link }: { link: string }) {
 }
 
 /**
- * How to hand a connect link to an agent's program. With `client` set, that program's
- * steps come first and the other's sit behind a toggle.
+ * How to hand a connect link to an agent's program: the line to send, never the link alone.
+ * With `client` set, that program's steps come first and the other's sit behind a toggle.
  */
 export function ConnectInstructions({
-  link,
   client = null,
-}: {
-  link: string
+  ...steps
+}: StepsProps & {
   client?: "claude" | "antigravity" | "other" | null
 }) {
   const [showOther, setShowOther] = React.useState(false)
   if (client !== "claude" && client !== "antigravity") {
     return (
       <div className="flex flex-col gap-4">
-        <ClaudeSteps link={link} />
-        <AntigravitySteps link={link} />
+        <ClaudeSteps {...steps} />
+        <AntigravitySteps {...steps} />
       </div>
     )
   }
@@ -85,9 +95,9 @@ export function ConnectInstructions({
   const Other = client === "claude" ? AntigravitySteps : ClaudeSteps
   return (
     <div className="flex flex-col gap-3">
-      <First link={link} />
+      <First {...steps} />
       {showOther ? (
-        <Other link={link} />
+        <Other {...steps} />
       ) : (
         <button
           type="button"

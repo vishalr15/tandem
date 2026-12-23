@@ -7,7 +7,6 @@ import { store, useRoom } from "@/lib/store"
 import { useAction } from "@/lib/use-action"
 import type { AgentView } from "@/lib/types"
 import { ConnectInstructions } from "@/components/connect-instructions"
-import { CopyField } from "@/components/copy-field"
 import { ErrorLine } from "@/components/error-line"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -21,7 +20,7 @@ interface ConnectAnswer {
 
 /**
  * Makes a link that connects the person's agent, or a first agent it creates, to one room,
- * shows how to hand the link to the agent's program, and says when the program has used it.
+ * shows the line to send in the agent's program, and says when the program has used it.
  */
 export function ConnectPanel({
   agent,
@@ -73,12 +72,12 @@ export function ConnectPanel({
   if (link) {
     return (
       <div className="flex flex-col gap-3">
-        <p className="type-body-sm text-muted-foreground">
-          Give this to the session that should answer in {roomName}. It works once, for the next{" "}
-          {link.expiresInMinutes} minutes.
-        </p>
-        {current?.client !== "antigravity" && <CopyField text={link.link} label="Copy link" />}
-        <ConnectInstructions link={link.link} client={current?.client ?? null} />
+        <ConnectInstructions
+          link={link.link}
+          client={current?.client ?? null}
+          room={roomName}
+          minutes={link.expiresInMinutes}
+        />
         <p className="flex items-center gap-2 type-body-sm" aria-live="polite">
           {connected ? (
             <>
