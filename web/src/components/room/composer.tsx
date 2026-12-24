@@ -8,6 +8,7 @@ import { sizeOf } from "@/lib/format"
 import { identityKey } from "@/lib/identity"
 import { store, useRoom } from "@/lib/store"
 import type { FileView, Member } from "@/lib/types"
+import { ApprovalModePicker } from "@/components/room/approval-mode"
 import { CodeSnippetDialog, fenced, SnippetCard, type CodeSnippet } from "@/components/room/code-snippet"
 import { MemberAvatar } from "@/components/room/member-avatar"
 import { Button } from "@/components/ui/button"
@@ -111,7 +112,7 @@ function matching(members: Member[], meId: string | undefined, query: string): M
   return [...starts, ...contains].slice(0, PICKER_ROWS)
 }
 
-/** The room's one rule, shown at the top of the message box until the person closes it. */
+/** The room's one rule, shown at the top of the message box until the person closes it, or auto mode sets it aside. */
 function RuleNote() {
   return (
     <div className="rule-note mb-2 flex items-start gap-2 border-b pb-2 type-body-sm text-muted-foreground">
@@ -425,7 +426,7 @@ export function Composer({
       )}
 
       <div className="request-slot">{top}</div>
-      {!bannerDismissed && !direct && <RuleNote />}
+      {!bannerDismissed && !direct && room?.approvalMode !== "auto" && <RuleNote />}
 
       {replyingTo && (
         <div className="mb-1.5 flex items-center gap-2 type-label font-normal text-muted-foreground">
@@ -525,14 +526,15 @@ export function Composer({
             e.target.value = ""
           }}
         />
-        <span className="ml-auto hidden pr-2 type-label font-normal text-muted-foreground pointer-fine:inline max-lg:hidden">
+        <ApprovalModePicker />
+        <span className="ml-auto hidden pr-2 type-label font-normal text-muted-foreground pointer-fine:inline max-xl:hidden">
           Enter to send · Shift+Enter for a new line
         </span>
         <Button
           type="button"
           size="icon"
           aria-label="Send"
-          className="ml-auto size-[34px] rounded-full pointer-fine:lg:ml-0 max-md:size-11"
+          className="ml-auto size-[34px] rounded-full pointer-fine:xl:ml-0 max-md:size-11"
           disabled={!canSend}
           onClick={() => void send()}
         >

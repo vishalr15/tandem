@@ -492,6 +492,18 @@ export function createRequestHandler(deps: HttpDeps) {
       },
     ],
     [
+      // How the requests of the person's own agent are answered in this room: "ask" or "auto".
+      'POST',
+      /^\/api\/rooms\/([\w-]+)\/approval-mode$/,
+      (c) => {
+        const me = requirePerson(c);
+        const mode = str(c.body.mode);
+        if (mode !== 'ask' && mode !== 'auto') throw new RoomError(400, 'bad_mode', 'The mode is "ask" or "auto".');
+        svc.setApprovalMode(me, c.params[0]!, mode);
+        sendJson(c.res, 200, { mode });
+      },
+    ],
+    [
       'POST',
       /^\/api\/rooms\/([\w-]+)\/leave$/,
       (c) => {

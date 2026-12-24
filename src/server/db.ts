@@ -21,7 +21,8 @@ const APPROVALS_TABLE = `CREATE TABLE IF NOT EXISTS approvals_next (
   expires_at   INTEGER NOT NULL,
   decided_at   INTEGER,
   reasons      TEXT NOT NULL DEFAULT '[]',
-  payload      TEXT
+  payload      TEXT,
+  auto         INTEGER NOT NULL DEFAULT 0
 );`;
 
 /**
@@ -192,6 +193,10 @@ const ADDED_COLUMNS: [table: string, column: string, definition: string, fill?: 
   ['room_members', 'last_read_id', 'INTEGER NOT NULL DEFAULT 0'],
   ['room_members', 'muted', 'INTEGER NOT NULL DEFAULT 0'],
   ['room_members', 'archived', 'INTEGER NOT NULL DEFAULT 0'],
+  // How the requests of the member's agent are answered in the room: 'ask' or 'auto'.
+  ['room_members', 'approval_mode', "TEXT NOT NULL DEFAULT 'ask'"],
+  // 1 for a request that auto mode allowed, with nobody asked.
+  ['approvals', 'auto', 'INTEGER NOT NULL DEFAULT 0'],
   // Computers that were connected before this was kept count as active from the moment it is added.
   ['agent_sessions', 'active_at', 'INTEGER', "UPDATE agent_sessions SET active_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000"],
   ['pair_tickets', 'room_id', 'TEXT REFERENCES rooms(id)'],

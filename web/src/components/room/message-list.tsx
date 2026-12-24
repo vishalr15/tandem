@@ -320,6 +320,7 @@ export function MessageList({ bottomSpace }: { bottomSpace: number }) {
                 message={m}
                 names={names}
                 continues={continues}
+                afterLine={!!prev && !prev.sender}
                 first={i === 0}
                 sender={m.sender ? byId.get(m.sender.id) : undefined}
                 activity={activity}

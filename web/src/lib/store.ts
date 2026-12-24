@@ -5,6 +5,7 @@ import { AUTH_NOTES } from "@/lib/format"
 import type {
   ActivityView,
   AgentView,
+  ApprovalMode,
   ApprovalStatus,
   ApprovalView,
   Client,
@@ -162,6 +163,7 @@ function normaliseRoom(r: RoomSummary): RoomSummary {
     mentions: r.mentions ?? 0,
     muted: r.muted ?? false,
     archived: r.archived ?? false,
+    approvalMode: r.approvalMode ?? "ask",
     lastMessage: r.lastMessage ?? null,
     people: r.people ?? 0,
     agents: r.agents ?? 0,
@@ -489,13 +491,17 @@ class RoomStore {
   /** Requests this page is answering or has just answered: their end is the reader's own doing. */
   private deciding = new Set<string>()
 
+  private answeredHere(id: string) {
+    this.deciding.add(id)
+    setTimeout(() => this.deciding.delete(id), 15_000)
+  }
+
   /**
    * Answers an approval, and says what became of it: the answer given, or what it had come
    * to already when it was decided or ran out of time meanwhile.
    */
   async decide(id: string, decision: "allow" | "decline"): Promise<ApprovalStatus> {
-    this.deciding.add(id)
-    setTimeout(() => this.deciding.delete(id), 15_000)
+    this.answeredHere(id)
     let status: ApprovalStatus = decision === "allow" ? "allowed" : "declined"
     try {
       await api("POST", `/api/approvals/${id}/decide`, { decision })
@@ -583,6 +589,17 @@ class RoomStore {
     if (this.state.room?.id === roomId) {
       this.set({ room: { ...this.state.room, muted } })
     }
+  }
+
+  /** Sets how the person's agent gets its approvals in a room. Auto mode allows what waits there too. */
+  async setApprovalMode(roomId: string, mode: ApprovalMode): Promise<void> {
+    if (mode === "auto") {
+      for (const a of this.state.approvals) if (a.room?.id === roomId) this.answeredHere(a.id)
+    }
+    await api("POST", `/api/rooms/${roomId}/approval-mode`, { mode })
+    await this.loadMe()
+    const room = this.state.rooms.find((r) => r.id === roomId)
+    if (room && this.state.room?.id === roomId) this.set({ room: { ...this.state.room, approvalMode: room.approvalMode } })
   }
 
   async leaveRoom(roomId: string): Promise<void> {
@@ -805,16 +822,18 @@ class RoomStore {
                 text: preview(message),
                 createdAt: message.createdAt,
               },
-              unread: isOpen || mine ? r.unread : r.unread + 1,
+              // The room's own lines are not something to read up on.
+              unread: isOpen || mine || !message.sender ? r.unread : r.unread + 1,
               mentions: isOpen || !mentioned ? r.mentions : r.mentions + 1,
             }
           : r
       ),
     }
-    if (
-      s.roomId === message.roomId &&
-      !s.messages.some((m) => m.id === message.id)
-    ) {
+    const isKnown = s.messages.some((m) => m.id === message.id)
+    if (s.roomId === message.roomId && isKnown) {
+      // A line of the room's own that says more now, such as one that counts approvals.
+      patch.messages = s.messages.map((m) => (m.id === message.id ? message : m))
+    } else if (s.roomId === message.roomId) {
       patch.messages = [...s.messages, message]
       patch.arrivals = s.arrivals + 1
       patch.lastArrivalMine = mine

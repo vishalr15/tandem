@@ -14,6 +14,9 @@ import { namedWithoutTag, tagVocatives } from './tagging.js';
  * - Everything else in the room wakes no agent. An agent gets it as background with its
  *   next message, so it knows the conversation without anyone but its owner setting it off.
  * - Only the owner of an agent can decide any approval that concerns it.
+ * - The owner can set auto mode for a room: there each request of their agent is allowed as it
+ *   is made, and nobody is asked.
+ * - The room says so in a line of its own when a request is approved, and by whom.
  */
 
 export type UserKind = 'person' | 'agent';
@@ -23,6 +26,8 @@ export type RoomKind = 'room' | 'direct';
 export type ApprovalStatus = 'pending' | 'allowed' | 'declined' | 'expired';
 export type DeliveryStatus = 'held' | 'ready' | 'delivered' | 'declined' | 'expired';
 export type Decision = 'allow' | 'decline';
+/** How an agent's requests in a room are answered: by its owner each time, or allowed as they are made. */
+export type ApprovalMode = 'ask' | 'auto';
 
 /** How an agent should weigh a message, as computed by the server. */
 export type Authority = 'owner' | 'request' | 'approved' | 'held' | 'declined' | 'context' | 'self' | 'system';
@@ -90,6 +95,8 @@ export interface RoomStats {
   mentions: number;
   muted: boolean;
   archived: boolean;
+  /** How the requests of the person's agent are answered in the room. */
+  approvalMode: ApprovalMode;
   last: Message | null;
   people: number;
   agents: number;
@@ -125,6 +132,8 @@ export interface Approval {
   reasons: string[];
   /** For a held reply: what to post once allowed. For a room change an agent asked for: the change. */
   payload: { text: string; replyTo: number | null; files: string[] } | { action: AgentAction } | null;
+  /** True when auto mode allowed it and its owner was not asked. */
+  auto: boolean;
 }
 
 /** A change to rooms that an agent makes for its owner. People are named by id. */
@@ -229,6 +238,10 @@ const OPEN_MESSAGE_TTL = 10 * 60 * 1000;
  * each other going.
  */
 export const AGENT_RUN_LIMIT = 6;
+/** The same limit for an agent whose owner has auto mode on: longer, since they chose to let it run, but not endless. */
+export const AUTO_AGENT_RUN_LIMIT = 30;
+/** How long the line about an agent's approved tool calls goes on counting further ones. */
+const TOOL_LINE_TTL = 10 * 60 * 1000;
 /** How long after an agent's message an untagged message from whom it spoke to counts as following it. */
 const FOLLOW_UP_TTL = 10 * 60 * 1000;
 /** How long a reply held for its owner's OK waits before it is dropped. */
@@ -349,6 +362,7 @@ function toApproval(r: Row): Approval {
     decidedAt: (r.decided_at as number | null) ?? null,
     reasons: parseJson<string[]>(r.reasons, []),
     payload: parseJson<Approval['payload']>(r.payload, null),
+    auto: r.auto === 1,
   };
 }
 
@@ -433,6 +447,8 @@ export class RoomService {
   private activity = new Map<string, { until: number; activity: Activity }>();
   /** The reply each agent was last sent back for naming a member without a tag, by "agentId roomId". */
   private tagChecks = new Map<string, { text: string; at: number }>();
+  /** The room's newest line about an agent's approved tool calls, by agent id and room id, while it still counts them. */
+  private toolLines = new Map<string, { messageId: number; by: string; tools: string[]; count: number; at: number }>();
   /** What came of each room change an agent asked for, by approval id, and of its last one, by agent id. */
   private actionResults = new Map<string, { result: ActionResult; at: number; key: string }>();
 
@@ -1306,14 +1322,14 @@ export class RoomService {
 
       // Someone else's mention reaches the agent at once, as a request: the agent answers what
       // it can and asks its owner before sharing anything of theirs. Only a long run of agents
-      // talking to each other puts a mention back behind the owner's OK.
-      const agentsLooping = sender.kind === 'agent' && this.agentRun(room.id) >= AGENT_RUN_LIMIT;
+      // talking to each other puts a mention back behind the owner's OK, in auto mode too.
+      const run = sender.kind === 'agent' ? this.agentRun(room.id) : 0;
       for (const agent of mentions) {
         if (agent.kind !== 'agent' || agent.id === sender.id) continue;
         const deliveryId = newId();
         if (sender.id === agent.ownerId) {
           release(agent, true);
-        } else if (!agentsLooping) {
+        } else if (run < (this.approvalMode(agent.ownerId, room.id) === 'auto' ? AUTO_AGENT_RUN_LIMIT : AGENT_RUN_LIMIT)) {
           release(agent, true, 'request');
         } else {
           const approval = this.insertApproval({
@@ -1384,7 +1400,7 @@ export class RoomService {
         `SELECT u.kind FROM messages m LEFT JOIN users u ON u.id = m.sender_id
          WHERE m.room_id = ? AND m.sender_id IS NOT NULL ORDER BY m.id DESC LIMIT ?`,
       )
-      .all(roomId, AGENT_RUN_LIMIT + 1) as { kind: string }[];
+      .all(roomId, AUTO_AGENT_RUN_LIMIT + 1) as { kind: string }[];
     let run = 0;
     for (const r of rows) {
       if (r.kind !== 'agent') break;
@@ -1393,7 +1409,8 @@ export class RoomService {
     return run;
   }
 
-  private postSystem(roomId: string, text: string): void {
+  /** Writes a line of the room's own, and returns its message id. */
+  private postSystem(roomId: string, text: string): number {
     const now = this.now();
     const info = this.db
       .prepare('INSERT INTO messages (room_id, sender_id, text, created_at) VALUES (?, NULL, ?, ?)')
@@ -1402,6 +1419,7 @@ export class RoomService {
       type: 'message',
       message: { id: Number(info.lastInsertRowid), roomId, senderId: null, text, createdAt: now, replyTo: null },
     });
+    return Number(info.lastInsertRowid);
   }
 
   getMessage(id: number): Message | null {
@@ -1671,11 +1689,13 @@ export class RoomService {
     ttlMs: number;
     reasons?: string[];
     payload?: Approval['payload'];
+    /** Auto mode allows it as it is made. */
+    auto?: boolean;
   }): Approval {
     const pending = this.db
       .prepare("SELECT COUNT(*) AS n FROM approvals WHERE agent_id = ? AND status = 'pending'")
       .get(a.agent.id) as { n: number };
-    if (pending.n >= LIMITS.pendingApprovalsPerAgent) {
+    if (!a.auto && pending.n >= LIMITS.pendingApprovalsPerAgent) {
       throw new RoomError(
         429,
         'too_many_pending',
@@ -1688,8 +1708,8 @@ export class RoomService {
       .prepare(
         `INSERT INTO approvals
            (id, kind, agent_id, owner_id, room_id, requester_id, message_id, title, detail, status, created_at, expires_at,
-            reasons, payload)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+            reasons, payload, decided_at, auto)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -1701,10 +1721,13 @@ export class RoomService {
         a.messageId,
         a.title.slice(0, LIMITS.titleChars),
         a.detail.slice(0, LIMITS.detailChars),
+        a.auto ? 'allowed' : 'pending',
         now,
         now + a.ttlMs,
         JSON.stringify(a.reasons ?? []),
         a.payload ? JSON.stringify(a.payload) : null,
+        a.auto ? now : null,
+        a.auto ? 1 : 0,
       );
     return this.getApproval(id)!;
   }
@@ -1714,9 +1737,34 @@ export class RoomService {
     return r ? toApproval(r) : null;
   }
 
+  /** How the requests of a person's agent are answered in a room. A request of no room is always asked. */
+  approvalMode(ownerId: string | null, roomId: string | null): ApprovalMode {
+    if (!ownerId || !roomId) return 'ask';
+    const row = this.db.prepare('SELECT approval_mode FROM room_members WHERE room_id = ? AND user_id = ?').get(roomId, ownerId) as
+      | { approval_mode: string }
+      | undefined;
+    return row?.approval_mode === 'auto' ? 'auto' : 'ask';
+  }
+
+  /**
+   * Sets how the requests of the person's agent are answered in one room. Only the person sets
+   * it, for their own agent. Turning auto mode on also allows what waits for them there.
+   */
+  setApprovalMode(person: User, roomId: string, mode: ApprovalMode): void {
+    const room = this.requirePersonIn(person, roomId);
+    if (mode !== 'ask' && mode !== 'auto') throw new RoomError(400, 'bad_mode', 'The mode is "ask" or "auto".');
+    if (room.kind === 'direct') throw new RoomError(400, 'direct', 'No agent is in a direct conversation.');
+    this.db.prepare('UPDATE room_members SET approval_mode = ? WHERE room_id = ? AND user_id = ?').run(mode, room.id, person.id);
+    if (mode === 'auto') {
+      for (const a of this.approvalsForOwner(person.id)) if (a.roomId === room.id) this.decide(person, a.id, 'allow');
+    }
+    this.emit({ type: 'members', userId: person.id });
+  }
+
   /**
    * An agent asks its owner to allow something. `ask` is a question the agent chose to
    * raise; `tool` is one tool call that the agent's own permission system wants approved.
+   * Where the owner has auto mode on, the request comes back allowed.
    */
   requestApproval(
     agent: User,
@@ -1751,7 +1799,9 @@ export class RoomService {
       detail: String(input.detail ?? ''),
       ttlMs,
       payload: input.action ? { action: input.action } : undefined,
+      auto: this.approvalMode(agent.ownerId, roomId) === 'auto',
     });
+    if (approval.auto) return this.settle(approval);
     this.emit({ type: 'approval', approval, answeredInline: false });
     if (approval.kind === 'ask' && roomId) {
       const owner = this.requireUser(agent.ownerId!);
@@ -1807,8 +1857,66 @@ export class RoomService {
     return due.length;
   }
 
+  /** Says in the room what became of a request: that it was approved, or how a question to the owner ended otherwise. */
+  private noteOutcome(approval: Approval): void {
+    if (!approval.roomId) return;
+    const agent = this.requireUser(approval.agentId);
+    const owner = this.requireUser(approval.ownerId);
+    if (approval.status !== 'allowed') {
+      if (approval.kind !== 'ask') return;
+      const verb = approval.status === 'declined' ? 'declined' : 'did not answer';
+      this.postSystem(approval.roomId, `${owner.name} ${verb} ${agent.name}'s request: ${approval.title}`);
+      return;
+    }
+    const by = approval.auto ? `${owner.name}'s auto mode` : owner.name;
+    switch (approval.kind) {
+      case 'ask':
+        this.postSystem(approval.roomId, `${by} approved ${agent.name}'s request: ${approval.title}`);
+        break;
+      case 'relay': {
+        const requester = approval.requesterId ? this.getUser(approval.requesterId) : null;
+        this.postSystem(approval.roomId, `${by} approved ${requester?.name ?? 'a member'}'s request to ${agent.name}`);
+        break;
+      }
+      case 'post':
+        this.postSystem(approval.roomId, `${by} approved ${agent.name}'s reply`);
+        break;
+      case 'tool':
+        this.noteTool(approval.roomId, agent, by, approval.title);
+        break;
+    }
+  }
+
+  /**
+   * Says in the room that a tool call was approved: the tool's name, and not what it was called
+   * with or what for, which can be private. `title` is the name, or "name: what for". Calls
+   * approved one after another with nothing said in between share one line, which counts them.
+   */
+  private noteTool(roomId: string, agent: User, by: string, title: string): void {
+    const tool = title.split(/:\s/)[0]!.trim() || 'a tool';
+    const key = `${agent.id} ${roomId}`;
+    const now = this.now();
+    const newest = this.db.prepare('SELECT MAX(id) AS id FROM messages WHERE room_id = ?').get(roomId) as { id: number | null };
+    const last = this.toolLines.get(key);
+    if (!last || last.messageId !== newest.id || last.by !== by || now - last.at > TOOL_LINE_TTL) {
+      const messageId = this.postSystem(roomId, `${by} approved ${agent.name}'s request to use ${tool}`);
+      this.toolLines.set(key, { messageId, by, tools: [tool], count: 1, at: now });
+      return;
+    }
+    const tools = last.tools.includes(tool) ? last.tools : [...last.tools, tool];
+    const count = last.count + 1;
+    const named = tools.length > 4 ? [...tools.slice(0, 3), `${tools.length - 3} others`] : tools;
+    const list = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : named[0];
+    this.db
+      .prepare('UPDATE messages SET text = ? WHERE id = ?')
+      .run(`${by} approved ${count} requests from ${agent.name} to use ${list}`, last.messageId);
+    this.toolLines.set(key, { messageId: last.messageId, by, tools, count, at: now });
+    this.emit({ type: 'message', message: this.getMessage(last.messageId)! });
+  }
+
   /** Applies the consequences of an approval that just left the pending state. */
   private settle(approval: Approval): Approval {
+    this.noteOutcome(approval);
     if (approval.kind === 'post' && approval.status === 'allowed' && approval.payload && 'text' in approval.payload && approval.roomId) {
       const agent = this.getUser(approval.agentId);
       if (agent && this.canAccessRoom(agent, approval.roomId)) {
@@ -1852,20 +1960,15 @@ export class RoomService {
     // A caller still waiting on this approval gets the outcome as the result of its own call.
     const waiting = this.waiters.get(approval.id);
     this.waiters.delete(approval.id);
+    // One that auto mode allowed is answered by the very call that made it.
+    const answeredInline = approval.auto || !!waiting?.size;
     // The agent hears of an answer nobody was waiting on, and of a reply its owner chose not to post.
-    if ((approval.kind === 'ask' && !waiting?.size) || (approval.kind === 'post' && approval.status === 'declined')) {
+    if ((approval.kind === 'ask' && !answeredInline) || (approval.kind === 'post' && approval.status === 'declined')) {
       const queue = [...(this.notices.get(approval.agentId) ?? []), approval].slice(-NOTICES_KEPT);
       this.notices.set(approval.agentId, queue);
       this.wake(approval.agentId);
     }
-    this.emit({ type: 'approval', approval, answeredInline: !!waiting?.size });
-    if (approval.kind === 'ask' && approval.roomId) {
-      const owner = this.requireUser(approval.ownerId);
-      const agent = this.requireUser(approval.agentId);
-      const verb =
-        approval.status === 'allowed' ? 'allowed' : approval.status === 'declined' ? 'declined' : 'did not answer';
-      this.postSystem(approval.roomId, `${owner.name} ${verb} ${agent.name}'s request: ${approval.title}`);
-    }
+    this.emit({ type: 'approval', approval, answeredInline });
     for (const w of waiting ?? []) w(approval);
     return approval;
   }
@@ -1943,7 +2046,8 @@ export class RoomService {
    * What an agent posts through its tools. Where people other than its owner can read the
    * room, a reply that looks private waits for the owner's OK, and so does a reply to someone
    * else's request that carries code or files. Every reply of an agent whose owner asked to
-   * see them first waits too.
+   * see them first waits too. Where the owner has auto mode on, nothing waits: a reply that
+   * would have is posted, and kept among the owner's decided requests with what it may hold.
    */
   agentPost(
     agent: User,
@@ -1962,6 +2066,25 @@ export class RoomService {
       if (files) reasons.push(files === 1 ? 'a file' : `${files} files`);
     }
     if (!agent.reviewReplies && !reasons.length) return { message: this.postMessage(agent, room.id, text, opts) };
+    if (this.approvalMode(agent.ownerId, room.id) === 'auto') {
+      const message = this.postMessage(agent, room.id, text, opts);
+      if (reasons.length) {
+        this.insertApproval({
+          kind: 'post',
+          agent,
+          roomId: room.id,
+          requesterId: null,
+          messageId: null,
+          title: `Reply in ${room.name}`,
+          detail: message.text,
+          ttlMs: POST_APPROVAL_TTL,
+          reasons,
+          payload: { text: message.text, replyTo: message.replyTo, files: opts.files ?? [] },
+          auto: true,
+        });
+      }
+      return { message };
+    }
 
     const clean = String(text ?? '').trim();
     if (!clean) throw new RoomError(400, 'empty', 'The message is empty.');
@@ -2401,8 +2524,8 @@ export class RoomService {
   /** What a person's sidebar shows for one of their rooms. */
   roomStats(person: User, roomId: string): RoomStats {
     const membership = this.db
-      .prepare('SELECT last_read_id, muted, archived FROM room_members WHERE room_id = ? AND user_id = ?')
-      .get(roomId, person.id) as { last_read_id: number; muted: number; archived: number } | undefined;
+      .prepare('SELECT last_read_id, muted, archived, approval_mode FROM room_members WHERE room_id = ? AND user_id = ?')
+      .get(roomId, person.id) as { last_read_id: number; muted: number; archived: number; approval_mode: string } | undefined;
     const lastRead = membership?.last_read_id ?? 0;
     const unreadRows = this.db
       .prepare(
@@ -2421,6 +2544,7 @@ export class RoomService {
       mentions: unreadRows.filter((r) => this.namesPerson(r.text, person)).length,
       muted: membership?.muted === 1,
       archived: membership?.archived === 1,
+      approvalMode: membership?.approval_mode === 'auto' ? 'auto' : 'ask',
       last: lastRow ? toMessage(lastRow) : null,
       people: members.filter((u) => u.kind === 'person').length,
       agents: members.filter((u) => u.kind === 'agent').length,

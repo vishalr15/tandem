@@ -91,7 +91,8 @@ function AgentCard({ agent }: { agent: AgentView }) {
           <Label htmlFor={`agent-review-${agent.id}`}>Ask me before each reply</Label>
           <p className="mt-1 type-label text-muted-foreground">
             Every reply {agent.name} writes waits in Needs your OK until you choose Post it. A reply that looks like it
-            holds a password, a key or a private address waits for you either way.
+            holds a password, a key or a private address waits for you either way. In a room where you turned on auto mode,
+            none of them wait.
           </p>
           <ErrorLine text={review.error} />
         </div>

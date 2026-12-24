@@ -21,7 +21,7 @@ export function inLine(list: ApprovalView[], openRoomId: string | null): { order
 
 /** What became of a request that is no longer waiting, in a few words. */
 export function outcomeOf(a: ApprovalView): string {
-  if (a.status === "allowed") return "Allowed"
+  if (a.status === "allowed") return a.auto ? "Allowed by auto mode" : "Allowed"
   if (a.status === "declined") return "Declined"
   if (a.status === "pending") return "Waiting"
   const agent = a.agent?.name ?? "your agent"

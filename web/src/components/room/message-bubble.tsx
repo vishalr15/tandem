@@ -102,23 +102,28 @@ function RelayLine({ relay, work, isReaders }: { relay: Relay; work?: ActivityVi
   )
 }
 
-/** A line the room itself wrote, such as an approval's outcome. */
-function SystemLine({ text }: { text: string }) {
+/** A line the room itself wrote, such as who approved a request. One `after` another sits close to it. */
+function SystemLine({ text, after }: { text: string; after: boolean }) {
   const lower = text.toLowerCase()
-  const Icon = / allowed /.test(lower)
-    ? Check
-    : / declined /.test(lower)
-      ? X
-      : /waiting for/.test(lower)
-        ? Hourglass
+  const Icon = / is waiting for .* to approve:/.test(lower)
+    ? Hourglass
+    : / (approved|allowed) /.test(lower)
+      ? Check
+      : / declined /.test(lower)
+        ? X
         : /did not answer/.test(lower)
           ? Clock
           : Info
   return (
-    <div className="mt-[22px] flex items-start justify-center gap-1.5 px-6 text-center type-label font-normal text-muted-foreground max-md:mt-4 max-md:px-2">
-      <Icon className="mt-px size-3.5 shrink-0" aria-hidden />
-      <span className="wrap-anywhere">{text}</span>
-    </div>
+    <p
+      className={cn(
+        "px-6 text-center type-label font-normal text-balance wrap-anywhere text-muted-foreground max-md:px-2",
+        after ? "mt-2" : "mt-[22px] max-md:mt-4"
+      )}
+    >
+      <Icon className="mr-1.5 inline size-3.5 align-[-2.5px]" aria-hidden />
+      {text}
+    </p>
   )
 }
 
@@ -133,6 +138,7 @@ export function MessageBubble({
   message,
   names,
   continues = false,
+  afterLine = false,
   first = false,
   sender,
   activity,
@@ -152,6 +158,8 @@ export function MessageBubble({
   names: Set<string>
   /** True when the message before it is from the same sender, moments earlier. */
   continues?: boolean
+  /** The message before it is a line of the room's own. */
+  afterLine?: boolean
   /** The first message shown, which needs no space above it. */
   first?: boolean
   /** The sender as the room lists them, for a photo and presence. */
@@ -175,7 +183,7 @@ export function MessageBubble({
   }, [acting])
 
   const from = message.sender
-  if (!from) return <SystemLine text={message.text} />
+  if (!from) return <SystemLine text={message.text} after={afterLine} />
   const agent = from.kind === "agent"
   const avatarUrl = sender?.avatarUrl ?? from.avatarUrl ?? null
   // What the writer's own agent is handed without a tag is not said: it may well stay quiet.

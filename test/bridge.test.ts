@@ -114,6 +114,22 @@ test('Decline stops the tool call', async () => {
   assert.match(await replyFrom('sam-agy', 'git push'), /^DENIED git push --force: Your owner declined/);
 });
 
+test('in auto mode a tool call runs with nobody asked, and the room says it was approved', async () => {
+  const set = (mode: string) => live.sam.api('POST', `/api/rooms/${live.roomId}/approval-mode`, { mode });
+  assert.equal((await set('sometimes')).status, 400);
+  assert.equal((await set('auto')).status, 200);
+  try {
+    await say(live.sam, live.roomId, '@sam-agy run: ninja install');
+    assert.equal(await replyFrom('sam-agy', 'ninja install'), 'RAN ninja install');
+    assert.deepEqual(await cards(live.sam, 'tool'), [], 'no card was shown');
+    const page = await live.tara.api('GET', `/api/rooms/${live.roomId}/messages?limit=10`);
+    const lines = page.body.messages.filter((m: any) => m.sender === null).map((m: any) => m.text);
+    assert.equal(lines.at(-1), "Sam's auto mode approved sam-agy's request to use run_command");
+  } finally {
+    await set('ask');
+  }
+});
+
 test('with no answer the hook denies by itself before its timeout, and the card is withdrawn', async () => {
   const started = Date.now();
   await say(live.sam, live.roomId, '@sam-agy run: format c:');

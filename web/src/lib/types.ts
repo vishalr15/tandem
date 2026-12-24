@@ -72,6 +72,9 @@ export interface MessageView {
   attachments: FileView[]
 }
 
+/** How an agent's requests in a room are answered: by its owner each time, or allowed as they are made. */
+export type ApprovalMode = "ask" | "auto"
+
 export interface RoomSummary {
   id: string
   name: string
@@ -82,6 +85,8 @@ export interface RoomSummary {
   mentions: number
   muted: boolean
   archived: boolean
+  /** How the requests of the reader's own agent are answered here. */
+  approvalMode: ApprovalMode
   lastMessage: {
     senderName: string | null
     text: string
@@ -154,6 +159,8 @@ export interface ApprovalView {
   createdAt: number
   expiresAt: number
   decidedAt: number | null
+  /** Auto mode allowed it, with nobody asked. */
+  auto?: boolean
 }
 
 /**

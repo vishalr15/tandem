@@ -87,6 +87,8 @@ export function agentTools(svc: RoomService, agent: User, files?: FileStore, ctx
           name: r.name,
           kind: r.kind,
           description: r.description || null,
+          /** True where the owner has auto mode on: requests are allowed as they are made. */
+          auto_mode: svc.approvalMode(agent.ownerId, r.id) === 'auto',
           members: svc.membersOf(r.id).map((m) => ({
             name: m.name,
             kind: m.kind,
@@ -158,7 +160,7 @@ export function agentTools(svc: RoomService, agent: User, files?: FileStore, ctx
     {
       name: 'ask_owner',
       title: 'Ask my owner to allow something',
-      description: `Ask your owner to allow or decline something before you do it. They answer with a button in the room. Returns status "allowed", "declined", "expired" or, after up to ${ASK_WAIT_MAX_SECONDS} seconds without an answer, "pending". On "pending" do not go ahead: call ask_owner again with the returned approval_id to keep waiting, or stop and tell the room you are waiting. Only "allowed" lets you proceed.`,
+      description: `Ask your owner to allow or decline something before you do it. They answer with a button in the room. Returns status "allowed", "declined", "expired" or, after up to ${ASK_WAIT_MAX_SECONDS} seconds without an answer, "pending". On "pending" do not go ahead: call ask_owner again with the returned approval_id to keep waiting, or stop and tell the room you are waiting. Only "allowed" lets you proceed. In a room where your owner has auto mode on, the answer is "allowed" at once.`,
       input: {
         title: z.string().optional().describe('One line saying what you want to do. Needed for a new request.'),
         detail: z.string().optional().describe('The exact command, file or change, so your owner can judge it.'),
