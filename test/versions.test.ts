@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { BRIDGE_FILES } from '../src/server/bridge-setup.js';
 import { CLAUDE_PLUGIN_VERSION, isOlder, readLatest, updateNeeded, type Latest } from '../src/server/versions.js';
+import { agentViewForOwner } from '../src/server/views.js';
 import { makeWorld } from './helpers.js';
 import { agentSocket, eventually, roomTexts, say, startLive, type Live } from './live.js';
 
@@ -36,11 +37,24 @@ test("a connection that has not said what runs it is taken for what its name, or
 
   const paired = w.svc.redeemPairTicket(w.svc.createPairTicket(w.tara, 'tara-claude', w.roomId).ticket, 'workshop (Claude)');
   const claude = w.svc.sessionsOf(paired.agent.id)[0]!;
-  assert.deepEqual(updateNeeded(paired.agent, claude, latest), { program: 'claude-plugin', from: null, to: '0.8.0', selfUpdate: false });
+  const about = (s: { id: string; roomId: string; label: string }) => ({ sessionId: s.id, roomId: s.roomId, label: s.label });
+  assert.deepEqual(updateNeeded(paired.agent, claude, latest), {
+    program: 'claude-plugin',
+    from: null,
+    to: '0.8.0',
+    selfUpdate: false,
+    ...about(claude),
+  });
 
   const sams = w.svc.updateAgent(w.sam, w.agy.id, { client: 'antigravity' });
   const bridge = w.svc.sessionsOf(w.svc.redeemPairTicket(w.svc.createPairTicket(w.sam, 'sam-agy', w.roomId).ticket, 'DESKTOP-7').agent.id)[0]!;
-  assert.deepEqual(updateNeeded(sams, bridge, latest), { program: 'antigravity-bridge', from: null, to: '1.0.0', selfUpdate: false });
+  assert.deepEqual(updateNeeded(sams, bridge, latest), {
+    program: 'antigravity-bridge',
+    from: null,
+    to: '1.0.0',
+    selfUpdate: false,
+    ...about(bridge),
+  });
 
   // Once it says, its word counts: the newest needs nothing, an older one says from which version.
   w.svc.noteProgram(bridge.id, 'antigravity-bridge', '1.0.0');
@@ -51,7 +65,58 @@ test("a connection that has not said what runs it is taken for what its name, or
     from: '0.9.0',
     to: '1.0.0',
     selfUpdate: true,
+    ...about(bridge),
   });
+});
+
+test('an owner is told of an older program while nothing is connected through it, from what it last said or from having been connected at all', () => {
+  const latest: Latest = { 'claude-plugin': '0.8.0', 'antigravity-bridge': '1.0.0' };
+  const updatesOf = (w: ReturnType<typeof makeWorld>, agentId: string) =>
+    agentViewForOwner(w.svc, w.svc.getUser(agentId)!, () => false, () => false, latest).updates;
+
+  // It said its version, and the connection is gone since: the room remembers what it ran on.
+  const said = makeWorld();
+  const paired = said.svc.redeemPairTicket(said.svc.createPairTicket(said.tara, 'tara-claude', said.roomId).ticket, 'workshop (Claude)');
+  const session = said.svc.sessionsOf(paired.agent.id)[0]!;
+  said.svc.noteProgram(session.id, 'claude-plugin', '0.7.5');
+  said.svc.removeSession(said.tara, paired.agent.id, session.id);
+  assert.deepEqual(updatesOf(said, paired.agent.id), [
+    { program: 'claude-plugin', from: '0.7.5', to: '0.8.0', selfUpdate: false, sessionId: null, roomId: null, label: 'workshop (Claude)' },
+  ]);
+  // Connected again with the newest, nothing is left to say.
+  const again = said.svc.redeemPairTicket(said.svc.createPairTicket(said.tara, 'tara-claude', said.roomId).ticket, 'workshop (Claude)');
+  said.svc.noteProgram(said.svc.sessionsOf(again.agent.id)[0]!.id, 'claude-plugin', '0.8.0');
+  assert.deepEqual(updatesOf(said, again.agent.id), []);
+
+  // It never said, and the room ended its connection for being idle: it ran on a program from before programs said.
+  const silent = makeWorld();
+  silent.svc.updateAgent(silent.tara, silent.claude.id, { client: 'claude' });
+  silent.advance(7 * 60 * 60 * 1000);
+  assert.equal(silent.svc.sweepIdleAgents(6 * 60 * 60 * 1000), 2);
+  assert.deepEqual(updatesOf(silent, silent.claude.id), [
+    { program: 'claude-plugin', from: null, to: '0.8.0', selfUpdate: false, sessionId: null, roomId: null, label: null },
+  ]);
+  assert.deepEqual(updatesOf(silent, silent.agy.id), [], 'an agent whose owner picked no program is not guessed at');
+
+  // Where its owner says it runs decides which program that is, and "somewhere else" ends it.
+  silent.svc.updateAgent(silent.tara, silent.claude.id, { client: 'antigravity' });
+  assert.deepEqual(updatesOf(silent, silent.claude.id).map((u) => [u.program, u.from]), [['antigravity-bridge', null]]);
+  silent.svc.updateAgent(silent.tara, silent.claude.id, { client: 'other' });
+  assert.deepEqual(updatesOf(silent, silent.claude.id), []);
+
+  // An agent that moved to another program is judged by what it is connected through now.
+  const moved = makeWorld();
+  const first = moved.svc.sessionsOf(moved.claude.id)[0]!;
+  moved.svc.noteProgram(first.id, 'claude-plugin', '0.7.5');
+  const bridge = moved.svc.redeemPairTicket(moved.svc.createPairTicket(moved.tara, 'tara-claude', moved.roomId).ticket, 'DESKTOP-7');
+  moved.svc.noteProgram(moved.svc.sessionsOf(bridge.agent.id)[0]!.id, 'antigravity-bridge', '1.0.0');
+  assert.deepEqual(updatesOf(moved, moved.claude.id), [], 'the older plugin it ran on before is no longer what it runs on');
+
+  // An agent that was never connected has nothing to update.
+  const fresh = makeWorld();
+  const riley = fresh.svc.redeemInvite(fresh.svc.createInvite(fresh.tara, fresh.roomId), { name: 'Riley' }).user;
+  const agent = fresh.svc.createAgent(riley, 'riley-claude', { client: 'claude' }).agent;
+  assert.deepEqual(updatesOf(fresh, agent.id), []);
 });
 
 let live: Live;
@@ -67,12 +132,21 @@ const sessionOf = async (who: Live['tara']) => (await who.api('GET', '/api/me'))
 
 test('a program says which it is and its version with its requests, and its owner sees when it is older', async () => {
   assert.equal((await sessionOf(live.tara)).program, null);
+  assert.deepEqual((await live.tara.api('GET', '/api/me')).body.latest, SHIPPED, 'the page knows the newest of each program');
 
   await asAgent(live.tokens.claude, '/api/agent/events', { 'X-Tandem-Program': 'claude-plugin/0.0.1' });
   const old = await sessionOf(live.tara);
   assert.equal(old.program, 'claude-plugin');
   assert.equal(old.version, '0.0.1');
-  assert.deepEqual(old.update, { program: 'claude-plugin', from: '0.0.1', to: SHIPPED['claude-plugin'], selfUpdate: false });
+  assert.deepEqual(old.update, {
+    program: 'claude-plugin',
+    from: '0.0.1',
+    to: SHIPPED['claude-plugin'],
+    selfUpdate: false,
+    sessionId: old.id,
+    roomId: live.roomId,
+    label: old.label,
+  });
 
   const told = await asAgent(live.tokens.claude, '/api/agent/events', { 'X-Tandem-Program': `claude-plugin/${SHIPPED['claude-plugin']}` });
   assert.deepEqual(((await told.json()) as { latest: Latest }).latest, SHIPPED, 'the program is told the newest too');
@@ -139,7 +213,9 @@ test('a bridge told to update fetches the newest files, starts again from them a
     });
     assert.equal(before.program, 'antigravity-bridge');
     assert.equal(before.version, SHIPPED['antigravity-bridge']);
-    assert.deepEqual(before.update, { program: 'antigravity-bridge', from: SHIPPED['antigravity-bridge'], to: '9.9.9', selfUpdate: true });
+    assert.equal(before.update.from, SHIPPED['antigravity-bridge']);
+    assert.equal(before.update.to, '9.9.9');
+    assert.equal(before.update.selfUpdate, true);
 
     const agent = (await room.sam.api('GET', '/api/me')).body.agents[0];
     assert.deepEqual((await room.sam.api('POST', `/api/agents/${agent.id}/sessions/${before.id}/update`, {})).body, { sent: true });

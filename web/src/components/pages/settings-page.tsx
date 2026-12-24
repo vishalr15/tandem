@@ -1,163 +1,22 @@
 import * as React from "react"
-import { Bell, ChevronDown, Hash } from "lucide-react"
-import { cn } from "cn"
+import { Bell } from "lucide-react"
 
-import { ago, connectionIn, hoursText, NAME_HINT, suggestedAgentName } from "@/lib/format"
+import { NAME_HINT, suggestedAgentName } from "@/lib/format"
 import { store, useRoom } from "@/lib/store"
 import { useAction } from "@/lib/use-action"
-import type { AgentView, Client, RoomSummary } from "@/lib/types"
+import type { AgentView, Client } from "@/lib/types"
 import { AvatarPicker } from "@/components/avatar-picker"
 import { ClientPicker } from "@/components/client-picker"
-import { CopyField } from "@/components/copy-field"
-import { useDialogs } from "@/components/dialogs/dialog-host"
 import { ErrorLine } from "@/components/error-line"
 import { PageFrame } from "@/components/room/pane-header"
 import { Button } from "@/components/ui/button"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 
-/** One room of the person's, with the session their agent answers from there, or a way to connect one. */
-function RoomConnectionRow({ agent, room }: { agent: AgentView; room: RoomSummary }) {
-  const dialogs = useDialogs()
-  const [asking, setAsking] = React.useState(false)
-  const { busy, error, run } = useAction()
-  const session = connectionIn(agent, room.id)
-  const idleAt = agent.idleRooms[room.id]
-  return (
-    <li className="flex flex-col gap-1 rounded-md border px-3 py-2">
-      <div className="flex items-center gap-3">
-        <Hash className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate type-body-sm">{room.name}</span>
-          <span className="flex items-center gap-1.5 type-label text-muted-foreground">
-            {session && <span className={cn("size-1.5 shrink-0 rounded-full", session.online ? "bg-online" : "bg-muted-foreground/50")} />}
-            <span className="truncate">
-              {session
-                ? `${session.label}${session.version ? ` · ${session.version}` : ""} · ${session.online ? "connected now" : session.lastSeenAt ? `last seen ${ago(session.lastSeenAt)}` : "has not connected yet"}`
-                : idleAt
-                  ? `Disconnected ${ago(idleAt)}, after a while with no activity`
-                  : "No session connected"}
-            </span>
-          </span>
-        </span>
-        {session?.update && !asking && (
-          <Button type="button" size="sm" onClick={() => dialogs({ kind: "updates" })}>
-            Update
-          </Button>
-        )}
-        {!session ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => dialogs({ kind: "connect", agentId: agent.id, roomId: room.id })}
-          >
-            Connect
-          </Button>
-        ) : asking ? (
-          <>
-            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setAsking(false)}>
-              Keep
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="destructive"
-              disabled={busy}
-              onClick={() => void run(() => store.unlinkSession(agent.id, session.id))}
-            >
-              Disconnect
-            </Button>
-          </>
-        ) : (
-          <Button type="button" size="sm" variant="outline" onClick={() => setAsking(true)}>
-            Disconnect
-          </Button>
-        )}
-      </div>
-      {asking && session && (
-        <p className="type-label text-muted-foreground">
-          {agent.name} stops answering in {room.name}. Its sessions in other rooms stay connected.
-        </p>
-      )}
-      <ErrorLine text={error} />
-    </li>
-  )
-}
-
-/** A token for a setup that reads a credentials file, shown once after it is made. */
-function TokenSection({ agent, rooms }: { agent: AgentView; rooms: RoomSummary[] }) {
-  const [credentials, setCredentials] = React.useState("")
-  const [roomId, setRoomId] = React.useState(rooms[0]?.id ?? "")
-  const { busy, error, run } = useAction()
-  const room = rooms.find((r) => r.id === roomId)
-  return (
-    <Collapsible>
-      <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" className="group -ml-2 text-muted-foreground">
-          <ChevronDown className="transition-transform group-data-[state=open]:rotate-180" />
-          Use a token instead of a link
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-2 pt-2">
-        <p className="type-label text-muted-foreground">
-          For a program that reads a credentials file, such as the Claude Code terminal channel. A token connects{" "}
-          {agent.name} to one room, and takes that room over from the session connected to it.
-        </p>
-        {credentials ? (
-          <>
-            <CopyField text={credentials} />
-            <p className="type-label text-muted-foreground">
-              It is shown once: save it now. Claude Code channel: ~/.tandem/claude.json. Antigravity bridge:
-              .tandem/bridge.json in your user folder.
-            </p>
-          </>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <Label htmlFor={`token-room-${agent.id}`} className="type-label text-muted-foreground">
-              Room
-            </Label>
-            <select
-              id={`token-room-${agent.id}`}
-              value={roomId}
-              className="h-8 cursor-pointer rounded-md bg-control px-2 type-body-sm ring-1 ring-line-strong"
-              onChange={(e) => setRoomId(e.target.value)}
-            >
-              {rooms.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy || !room}
-              onClick={() =>
-                void run(async () => {
-                  const data = await store.agentToken(agent.id, roomId)
-                  setCredentials(JSON.stringify({ url: data.serverUrl, token: data.token }, null, 2))
-                })
-              }
-            >
-              Make a token
-            </Button>
-          </div>
-        )}
-        <ErrorLine text={error} />
-      </CollapsibleContent>
-    </Collapsible>
-  )
-}
-
-/** One agent: its name, photo, instructions, how its replies are posted, and the rooms it is connected to. */
+/** One agent: its name, photo, instructions, where it runs and how its replies are posted. */
 function AgentCard({ agent }: { agent: AgentView }) {
-  const { agentIdleHours, rooms: all } = useRoom()
-  const rooms = all.filter((r) => r.kind === "room" && !r.archived)
   const [name, setName] = React.useState(agent.name)
   const [profile, setProfile] = React.useState(agent.description)
   const [client, setClient] = React.useState<Client>(agent.client)
@@ -165,7 +24,6 @@ function AgentCard({ agent }: { agent: AgentView }) {
   const { busy, error, run } = useAction()
   const review = useAction()
   const dirty = name.trim() !== agent.name || profile.trim() !== agent.description || client !== agent.client
-  const online = agent.sessions.filter((s) => s.online).length
 
   return (
     <section className="flex flex-col gap-5 rounded-xl border bg-card p-4 md:p-5" aria-label={`Agent ${agent.name}`}>
@@ -198,12 +56,6 @@ function AgentCard({ agent }: { agent: AgentView }) {
               spellCheck={false}
               onChange={(e) => setName(e.target.value)}
             />
-            <p className="flex items-center gap-1.5 type-label text-muted-foreground">
-              <span className={cn("size-1.5 rounded-full", agent.online ? "bg-online" : "bg-muted-foreground/50")} />
-              {agent.sessions.length === 0
-                ? "Not connected to a room"
-                : `${online ? "Online" : "Offline"} · answering now in ${online} of ${agent.sessions.length} connected ${agent.sessions.length === 1 ? "room" : "rooms"}`}
-            </p>
           </div>
         </div>
         <div className="flex flex-col gap-2">
@@ -251,33 +103,6 @@ function AgentCard({ agent }: { agent: AgentView }) {
         />
       </div>
 
-      <div className="flex flex-col gap-2 border-t pt-4">
-        <div>
-          <h3 className="type-body-sm font-medium">Rooms</h3>
-          <p className="mt-1 type-label text-muted-foreground">
-            One Claude or Antigravity session answers as {agent.name} in each room, and gets that room's messages only.
-          </p>
-        </div>
-        {rooms.length === 0 ? (
-          <p className="type-body-sm text-muted-foreground">
-            You are in no room yet. Create or join one, then connect a session to it.
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {rooms.map((r) => (
-              <RoomConnectionRow key={r.id} agent={agent} room={r} />
-            ))}
-          </ul>
-        )}
-        {agentIdleHours > 0 && (
-          <p className="type-label text-muted-foreground">
-            A room is disconnected after {hoursText(agentIdleHours)} in which no message reached {agent.name} there and
-            it used no room tool. {agent.name} keeps its name, picture and instructions, and messages that tag it wait
-            for it.
-          </p>
-        )}
-        {rooms.length > 0 && <TokenSection agent={agent} rooms={rooms} />}
-      </div>
     </section>
   )
 }

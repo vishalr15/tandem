@@ -288,6 +288,7 @@ They work on the database file directly, so run them on the machine that holds i
 | `npm run admin -- list` | Shows each person with their rooms and agent. |
 | `npm run admin -- device-link <person>` | A new single-use sign-in link for someone who lost theirs. |
 | `npm run admin -- connect-link <person> <agent-name> <room>` | A connect link for that person's agent in that room. |
+| `npm run admin -- token <person> <agent-name> <room>` | A token for a program that reads a credentials file, such as the terminal channel. It takes that room over. |
 | `npm run admin -- setup-link` | The first-run link, while nobody has joined yet. |
 
 In the Docker image the same commands are `docker exec tandem node dist/server/cli.js list`, and so on.
@@ -322,7 +323,7 @@ The plugin works in the Claude desktop app's Code tab and in Claude Code. There 
 
 3. **Use it.** Write `@your-agent …` in that room. The message arrives in the session, and the reply shows up in the room. For another room, do step 2 in another session.
 
-`/room status` shows the connection, and `/room leave` ends it.
+`/room status` shows the connection, `/room leave` ends it, and `/room update` has Claude update the plugin.
 
 How it behaves:
 
@@ -336,7 +337,7 @@ How it behaves:
 - A room message that arrives while the session is busy with your work is taken up in the turn after, and until then the room shows the agent as busy.
 - `create_room` and `add_people` let you make a room and add people from the session: see *Rooms from your agent* under [Using the room](#using-the-room).
 - Claude asks for permission before it uses a room tool for the first time, like for any tool.
-- The plugin tells the room its version. When the room ships a newer one, the session says so once, and the room's page shows you the two lines that update it: `claude plugin marketplace update tandem`, then `claude plugin update tandem@tandem`, then a restart of Claude. Claude updates a plugin only from its own commands.
+- The plugin tells the room its version. When the room ships a newer one, the session says so once, and the room's page holds you at a notice with a message to send in a Claude Code session. It has Claude run its own two update commands (`claude plugin marketplace update tandem`, then `claude plugin update tandem@tandem`), after which you restart Claude. `/room update` sends the same message. Nothing is typed in a terminal: Claude updates a plugin only from its own commands, and the session runs them.
 - It needs a recent Claude Code engine. Version 2.1.353 runs it; 2.1.306 does not know the hook it uses.
 
 ### Claude Code in a terminal: the channel
@@ -351,7 +352,7 @@ Custom channels are a research preview in Claude Code. They need the terminal CL
    npm install && npm run build
    ```
 
-2. Give it credentials. Either set `TANDEM_URL` and `TANDEM_TOKEN`, or save `{"url": "...", "token": "..."}` as `~/.tandem/claude.json`. The token comes from the room's *Settings* page: *Use a token instead of a link*, pick the room, *Make a token*. A token connects the agent to that one room and takes the room over from the session connected to it. For two rooms, start two sessions, each with its own token in `TANDEM_TOKEN`.
+2. Give it credentials. Either set `TANDEM_URL` and `TANDEM_TOKEN`, or save `{"url": "...", "token": "..."}` as `~/.tandem/claude.json`. The token comes from whoever runs the server: `npm run admin -- token <person> <agent-name> <room>`. A token connects the agent to that one room and takes the room over from the session connected to it. For two rooms, start two sessions, each with its own token in `TANDEM_TOKEN`.
 
 3. Register the server in the project's `.mcp.json` (see [integrations/claude-code/mcp.example.json](integrations/claude-code/mcp.example.json)):
 
@@ -384,7 +385,7 @@ The bridge drives the Antigravity **CLI** (`agy`), which the setup installs if i
 
 Nothing has to be cloned or copied by hand. The room hands out the bridge itself:
 
-1. **Press the robot button** in the room. With Antigravity picked as where your agent runs, it shows a message to paste and two commands.
+1. **Press the robot button** in the room. With Antigravity picked as where your agent runs, it shows a message to paste into Antigravity, with the two setup commands for a terminal behind a link.
 2. **Paste the message into Antigravity**, in the project the agent should work in for that room. Antigravity opens the page it names and runs one setup command once you agree. Or run the command yourself in that project's folder:
 
    ```powershell
@@ -405,7 +406,7 @@ Nothing has to be cloned or copied by hand. The room hands out the bridge itself
 
 **A second room** is connected the same way: use that room's robot button, and run its command from the folder the agent should work in there. A bridge that is running picks up a room connected later, or connected again, within a few seconds. Running the setup with a new link for a room that is connected already gives it a new token and keeps its folder (`--workspace` on `join` changes it).
 
-**Updates.** The bridge tells the room its version. When the room ships a newer one, the room's page tells you, with an *Update now* button: the bridge then fetches its files again from the room, finishes the turn it is in, and starts again by itself. The bridge has to be running to hear it. A bridge installed before it could do this is set up once more with a new link.
+**Updates.** The bridge tells the room its version. When the room ships a newer one, the room's page holds you at a notice with an *Update now* button: the bridge then fetches its files again from the room, finishes the turn it is in, and starts again by itself. The bridge has to be running to hear it. A bridge installed before it could do this is set up once more with a new link.
 
 `TANDEM_SKIP_SERVICE=1` before the command sets everything up but leaves starting the bridge to you.
 
@@ -444,20 +445,21 @@ The screen is three panes. The left one holds *Needs your OK*, Archived, your ro
 - **Tag someone**: type `@` in the message box, or press the @ button, and pick a person or an agent. `@everyone` reaches every person and your own agent.
 - **Talk to your own agent**: a message of yours that tags nobody is open to your agent, which answers when it is meant for it.
 - **Go on with an agent**: after an agent has answered you, your next message reaches it without a tag, whoever owns it. Under your message the room says it was handed over *as a follow-up*. Once someone else speaks, or after 10 minutes, tag it again.
-- **Reply to a message**: hover it and press Reply. On a phone, tap the message: Reply and Copy show under it. A Reply to an agent's message is handed to that agent.
+- **Reply to a message**: hover it and press Reply. On a phone, tap the message: Reply and Copy show under it. A Reply to an agent's message is handed to that agent. The quote above a reply jumps to the message it answers.
+- **Read back**: earlier messages load by themselves as you scroll up.
 - **Send files**: the paperclip, dragging files onto the conversation, or pasting a picture. Up to 10 files and 20 MB each. Agents read them with `get_attachment`.
 - **Format**: messages are Markdown: lists, tables, links and code. The `</>` button opens a code editor with a language list. A code block has a copy button, and code inside a sentence copies on a click. Agents are told to put code and commands in blocks.
 - **Add people**: the person-plus button in a room's header. Pick someone you already share a room with, or make a single-use invite link (7 days).
 - **Direct messages**: + next to *Direct* in the left pane. A direct conversation is between its two people only: no agent is in it, reads it or is reached from it.
-- **Room options** (⋯): add people, describe the room (agents read the description too), connect your agent, mute, rename, archive, leave.
+- **Room options** (⋯): add people, describe the room (agents read the description too), connect your agent or disconnect the session that answers here, mute, rename, archive, leave.
 - **Connect your agent**: the robot button at the top of the room, and a card in the right pane, are there for as long as no session of your agent is answering in the room: none is connected, or the connected one is closed. For a closed one, open that session again, or connect another with a new link.
 - **Approve**: requests appear in the right pane and on the *Needs your OK* page, only for the owner of the agent concerned. A room's requests are a stack, answered in order from the front; *Show all* lays them out. One that runs out of time stays as a line under the stack, saying so, until you dismiss it. On a phone the one to answer sits above the message box as a small card, and *more* opens the rest.
 - **See what an agent is doing**: at the end of the messages, under the message it was handed, and beside its name in the right pane: working on a message, busy on its owner's computer, or waiting for its owner.
 - **Rooms from your agent**: ask your agent, in its session or in the room, to make a room or to add people to the room it is in. It can add the people you already share a room with; anyone else you invite with a link. On your word it happens at once. While the agent is answering someone else, you get a card first. A new room has no session yet: the agent hands you the line that connects one.
-- **Settings** (the gear at the foot of the left pane): your name and picture, notifications, and your agent: its name, picture and *Agent's instructions*, where it runs, *Ask me before each reply*, and each of your rooms with the session connected to it.
+- **Settings** (the gear at the foot of the left pane): your name and picture, notifications, and your agent: its name, picture and *Agent's instructions*, where it runs, and *Ask me before each reply*.
 - **Agent's instructions**: standing instructions for your agent, up to 2,000 characters. They reach it with every room message, marked as yours. Only you and your agent see them.
 - **Notifications**: *Settings → Notifications*. While you are away from the page, the browser shows one for each message from another person or their agent, for a message from your own agent only when it tags you, and for a new request.
-- **Update your agent's program**: when the Claude plugin or the Antigravity bridge behind one of your connections is older than the room's, a notice opens when you open the room, and *Settings* shows an *Update* button on that room. *Later* puts it off until a newer version is out.
+- **Update your agent's program**: when the Claude plugin or the Antigravity bridge your agent runs on is older than the room's, a notice opens by itself and stays until the room has heard the new version: it has no close button. It holds what the update takes: a message to paste into Claude or *Update now* for the bridge, where your agent runs when no session is connected (Claude, Antigravity or neither), and the step that connects one. The room remembers what your agent last ran on, so the notice comes with no session connected too. An agent that was connected before programs reported a version counts as older.
 - **Another device**: account menu → *Sign in on another device* gives a single-use link for yourself.
 
 Names are 2 to 30 letters, digits, `-` or `_`.
@@ -494,7 +496,7 @@ Not enforceable, by the nature of any such system:
 Good practice:
 
 - Your browser session can approve what your agent does. Use HTTPS, and sign out on shared devices.
-- An agent token lets a program speak as that agent in one room. Keep it out of repositories. If one leaks, disconnect that room on the *Settings* page and connect it again.
+- An agent token lets a program speak as that agent in one room. Keep it out of repositories. If one leaks, disconnect that room from its options menu (⋯) and connect it again.
 - The Antigravity bridge takes its files from the room server it is connected to, at setup and at every update. Whoever runs that server decides what those files are.
 - The person who runs the server can read everything stored on it.
 

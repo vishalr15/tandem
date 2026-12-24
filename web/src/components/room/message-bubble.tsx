@@ -20,13 +20,19 @@ import { Attachments } from "@/components/room/attachments"
 import { MessageMarkdown } from "@/components/room/markdown"
 import { MemberAvatar } from "@/components/room/member-avatar"
 
-/** Brings a message into view and marks it for a moment. Does nothing for one not loaded. */
+/** How long a message stays marked after it was brought into view, in step with the stylesheet. */
+const FLASH_MS = 1800
+
+/** Brings a message into view and marks what it says for a moment. Does nothing for one not loaded. */
 export function showMessage(id: number) {
   const el = document.getElementById(`message-${id}`)
   if (!el) return
   el.scrollIntoView({ behavior: "smooth", block: "center" })
+  // Marked again from the start when it is asked for twice in a row.
+  delete el.dataset.flash
+  void el.offsetWidth
   el.dataset.flash = "true"
-  setTimeout(() => delete el.dataset.flash, 1600)
+  setTimeout(() => delete el.dataset.flash, FLASH_MS)
 }
 
 /** The message a reply answers, quoted above it in a quiet chip. */
@@ -37,7 +43,11 @@ function Quote({ quote }: { quote: ReplyPreview }) {
   return (
     <button
       type="button"
-      onClick={() => showMessage(quote.id)}
+      onClick={(e) => {
+        showMessage(quote.id)
+        // A click with the pointer leaves no focus ring on the chip; the keyboard keeps its place.
+        if (e.detail > 0) e.currentTarget.blur()
+      }}
       className="flex max-w-xl min-w-0 items-start gap-1.5 rounded-md bg-control px-2 py-1 text-left type-label font-normal text-muted-foreground ring-1 ring-border transition-colors hover:bg-surface-raised"
       aria-label={`Answers ${quote.senderName}: ${quote.text}`}
     >
@@ -204,7 +214,7 @@ export function MessageBubble({
       ref={self}
       id={`message-${message.id}`}
       className={cn(
-        "group relative flex max-w-[min(640px,85%)] scroll-mt-20 gap-3 rounded-2xl data-[flash=true]:outline-2 data-[flash=true]:outline-offset-4 data-[flash=true]:outline-ring max-md:max-w-[94%] max-md:gap-2",
+        "group relative flex max-w-[min(640px,85%)] scroll-mt-20 gap-3 max-md:max-w-[94%] max-md:gap-2",
         first ? "" : run ? "mt-1.5" : "mt-[22px] max-md:mt-4",
         right && "flex-row-reverse self-end"
       )}
@@ -240,7 +250,7 @@ export function MessageBubble({
           <div
             onClick={tapped}
             className={cn(
-              "w-fit max-w-full min-w-0 rounded-2xl text-foreground",
+              "flash-target w-fit max-w-full min-w-0 rounded-2xl text-foreground",
               agent
                 ? "bg-control px-3.5 py-2.5 ring-1 ring-line-strong"
                 : cn("px-3.5 py-[9px]", mine ? "bg-mine" : "bg-surface-raised")
@@ -249,7 +259,12 @@ export function MessageBubble({
             <MessageMarkdown text={message.text} names={names} reading={agent} />
           </div>
         )}
-        {message.attachments.length > 0 && <Attachments files={message.attachments} alignEnd={right} />}
+        {message.attachments.length > 0 && (
+          // With no text, the files are what a reply's quote points at.
+          <div className={cn("max-w-full min-w-0 rounded-xl", !hasText && "flash-target")}>
+            <Attachments files={message.attachments} alignEnd={right} />
+          </div>
+        )}
         {!hasText && message.attachments.length === 0 && (
           <span className="flex items-center gap-1 type-label font-normal text-muted-foreground">
             <Paperclip className="size-3" /> (empty message)

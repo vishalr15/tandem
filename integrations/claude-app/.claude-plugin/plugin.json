@@ -1,6 +1,6 @@
 {
   "name": "tandem",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Connects a project to an tandem chat: messages addressed to your agent arrive in the session, and it answers with the room's tools.",
   "author": { "name": "Tandem contributors" }
 }

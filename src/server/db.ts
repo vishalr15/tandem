@@ -70,6 +70,18 @@ CREATE TABLE IF NOT EXISTS room_members (
   PRIMARY KEY (room_id, user_id)
 );
 
+-- The newest word each kind of program gave of itself while speaking for an agent. It
+-- outlasts the connection it came through, so an owner can be told of a newer version
+-- while nothing is connected.
+CREATE TABLE IF NOT EXISTS agent_programs (
+  agent_id TEXT NOT NULL REFERENCES users(id),
+  program  TEXT NOT NULL,
+  version  TEXT NOT NULL,
+  label    TEXT NOT NULL DEFAULT '',
+  seen_at  INTEGER NOT NULL,
+  PRIMARY KEY (agent_id, program)
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id    TEXT NOT NULL REFERENCES users(id),

@@ -23,7 +23,6 @@ const PAGE = 50
 const ROOM_KEY = "ar_room"
 const NOTIFY_KEY = "ar_notify"
 const BANNER_KEY = "ar_rule_note_dismissed"
-const UPDATE_KEY = "ar_update_later"
 
 /** What the main column shows. */
 export type View =
@@ -52,6 +51,8 @@ export interface RoomState {
   agentIdleHours: number
   /** Where the Claude plugin is installed from, when the room's owner has named it. */
   pluginMarketplace: string | null
+  /** The newest version of each program that connects an agent, by the program's name. */
+  latest: Record<string, string | null>
   /** The approvals waiting for the signed-in person. */
   approvals: ApprovalView[]
   /**
@@ -81,8 +82,8 @@ export interface RoomState {
   bannerDismissed: boolean
   /** The message the next one from the message box will answer. */
   replyingTo: MessageView | null
-  /** Updates the person put off: the version each connection was offered, by connection id. */
-  updateLater: Record<string, string>
+  /** The room whose messages and members are being fetched after a switch to it, by id. */
+  loadingRoom: string | null
 }
 
 const initial: RoomState = {
@@ -97,6 +98,7 @@ const initial: RoomState = {
   agents: [],
   agentIdleHours: 0,
   pluginMarketplace: null,
+  latest: {},
   approvals: [],
   ended: [],
   identities: [],
@@ -115,17 +117,7 @@ const initial: RoomState = {
   notificationsDecided: false,
   bannerDismissed: false,
   replyingTo: null,
-  updateLater: {},
-}
-
-/** The updates this browser's person put off, as kept between visits. */
-function readPutOff(): Record<string, string> {
-  try {
-    const kept: unknown = JSON.parse(localStorage.getItem(UPDATE_KEY) ?? "{}")
-    return kept && typeof kept === "object" ? (kept as Record<string, string>) : {}
-  } catch {
-    return {}
-  }
+  loadingRoom: null,
 }
 
 /** How many requests that ended by themselves stay in view. */
@@ -257,7 +249,6 @@ class RoomStore {
         Notification.permission === "granted",
       notificationsDecided: localStorage.getItem(NOTIFY_KEY) !== null,
       bannerDismissed: localStorage.getItem(BANNER_KEY) === "1",
-      updateLater: readPutOff(),
     })
     try {
       if (!this.state.providers.length) await this.loadProviders()
@@ -291,6 +282,7 @@ class RoomStore {
       ...a,
       ownerName: a.ownerName ?? data.me.name,
       sessions: a.sessions ?? [],
+      updates: a.updates ?? [],
       reviewReplies: a.reviewReplies ?? false,
       idleRooms: a.idleRooms ?? {},
       online: a.online ?? false,
@@ -309,6 +301,7 @@ class RoomStore {
       agents,
       agentIdleHours: data.agentIdleHours ?? 0,
       pluginMarketplace: data.pluginMarketplace ?? null,
+      latest: data.latest ?? {},
       approvals: data.approvals ?? [],
       identities: data.identities ?? [],
       roomId,
@@ -400,9 +393,16 @@ class RoomStore {
             activity: {},
             replyingTo: null,
             room: this.state.rooms.find((r) => r.id === roomId) ?? null,
+            loadingRoom: roomId,
           }),
     })
-    if (!same) await this.loadRoom()
+    if (same) return
+    try {
+      await this.loadRoom()
+    } finally {
+      // Whatever came of it, the room that is open stops showing as loading.
+      if (this.state.loadingRoom === roomId) this.set({ loadingRoom: null })
+    }
   }
 
   openView(view: View) {
@@ -482,13 +482,6 @@ class RoomStore {
   async askToUpdate(agentId: string, sessionId: string): Promise<boolean> {
     const data = await api<{ sent: boolean }>("POST", `/api/agents/${agentId}/sessions/${sessionId}/update`, {})
     return data.sent
-  }
-
-  /** Remembers that the person put these updates off, until a newer version is offered. */
-  putOffUpdates(list: { id: string; to: string }[]) {
-    const updateLater = { ...this.state.updateLater, ...Object.fromEntries(list.map((u) => [u.id, u.to])) }
-    localStorage.setItem(UPDATE_KEY, JSON.stringify(updateLater))
-    this.set({ updateLater })
   }
 
   // ---------------------------------------------------------------- approvals
@@ -657,17 +650,6 @@ class RoomStore {
   async patchMe(patch: { name?: string; description?: string }): Promise<void> {
     await api("PATCH", "/api/me", patch)
     await this.loadMe()
-  }
-
-  /** Makes a token that connects an agent to one room, for a setup that reads a credentials file. */
-  async agentToken(agentId: string, roomId: string): Promise<{ token: string; serverUrl: string }> {
-    const data = await api<{ token: string; serverUrl: string }>(
-      "POST",
-      `/api/agents/${agentId}/token`,
-      { room: roomId }
-    )
-    await this.loadMe()
-    return data
   }
 
   async unlinkSession(agentId: string, sessionId: string): Promise<void> {

@@ -121,9 +121,11 @@ function MemberTree() {
  * it is a sheet, with a close button.
  */
 export function RoomPanel({ onClose }: { onClose?: () => void }) {
-  const { room, members, agents: mine, agentIdleHours } = useRoom()
+  const { room, members, agents: mine, agentIdleHours, loadingRoom } = useRoom()
   const dialogs = useDialogs()
   if (!room) return null
+  // After a switch to the room, until its members are here.
+  const isLoading = loadingRoom === room.id && members.length === 0
   const agentCount = members.filter((m) => m.kind === "agent").length
   const direct = room.kind === "direct"
   // The card stays for as long as no program of the reader's agent is answering here.
@@ -176,14 +178,27 @@ export function RoomPanel({ onClose }: { onClose?: () => void }) {
         <section aria-label="Members">
           <h2 className="mb-1.5 type-title">
             {direct ? "In this conversation" : "In this room"}
-            {!direct && (
+            {!direct && !isLoading && (
               <span className="ml-1.5 type-label font-normal text-muted-foreground" data-numeric>
                 {members.length - agentCount} {members.length - agentCount === 1 ? "person" : "people"} · {agentCount}{" "}
                 {agentCount === 1 ? "agent" : "agents"}
               </span>
             )}
           </h2>
-          <MemberTree />
+          {isLoading ? (
+            <div className="room-loading flex flex-col gap-3 pt-1" role="status" aria-label="Loading the members">
+              {["w-24", "w-32", "w-20"].map((width) => (
+                <div key={width} className="flex animate-pulse items-center gap-2.5">
+                  <span className="size-8 shrink-0 rounded-full bg-control" />
+                  <span className={cn("h-3.5 rounded-full bg-control", width)} />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="room-loaded">
+              <MemberTree />
+            </div>
+          )}
         </section>
       </div>
     </div>

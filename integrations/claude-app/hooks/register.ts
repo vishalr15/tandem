@@ -9,6 +9,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
  *   /room join <link>   connect this session to the link's room
  *   /room status        the connection, the room, waiting requests and what the agent is doing
  *   /room leave         disconnect this session
+ *   /room update        have Claude update this plugin to the newest version
  *
  * The connection belongs to the session that joined: other sessions, in the same folder
  * too, are not connected, and each can be connected to a room of its own. A room has one
@@ -112,8 +113,13 @@ let ended: Pairing | undefined
 let ownVersion = ''
 let newerVersion = ''
 
-/** How a person updates the plugin: Claude gives a plugin no way to update itself. */
-const HOW_TO_UPDATE = 'In a terminal: claude plugin marketplace update tandem, then claude plugin update tandem@tandem, then restart Claude.'
+/**
+ * What has Claude update the plugin: Claude gives a plugin no way to update itself, and the
+ * session can run Claude's own commands for it. /room update sends it.
+ */
+const UPDATE_PROMPT =
+  'Update the Tandem plugin for me. Run "claude plugin marketplace update tandem" and then "claude plugin update tandem@tandem". If the claude command is not found, use the Claude Code program that is running this session. Then tell me to restart Claude.'
+const HOW_TO_UPDATE = 'Type /room update here and Claude updates it; then restart Claude.'
 
 /** True when version `a` comes before version `b`, both three numbers with dots. */
 function isOlder(a: string, b: string): boolean {
@@ -668,7 +674,7 @@ export const register: Register = on => {
     await $.command.register({
       name: 'room',
       description: 'Connect this session to an tandem chat room',
-      argumentHint: 'join <link> | status | leave',
+      argumentHint: 'join <link> | status | leave | update',
     })
 
     pairing = await loadPairing($)
@@ -883,6 +889,15 @@ export const register: Register = on => {
       }
     }
 
+    if (verb === 'update') {
+      // The message goes to Claude once this command has ended: a command cannot start a turn while it runs.
+      const soon: Timer = $.clock.every(100, () => {
+        soon.cancel()
+        void $.prompt.submit({ text: UPDATE_PROMPT })
+      })
+      return { text: 'Asking Claude to update the Tandem plugin. Restart Claude when it says the update is done.' }
+    }
+
     const now = pairing ?? (await loadPairing($))
     if (verb === 'status' || verb === '') {
       return {
@@ -893,7 +908,7 @@ export const register: Register = on => {
             : 'This session is not connected to a room. In the room, use the connect button, then type /room join <link> here.',
       }
     }
-    return { text: 'Usage: /room join <link> | /room status | /room leave' }
+    return { text: 'Usage: /room join <link> | /room status | /room leave | /room update' }
   })
 
   on('tool.run', { tool: 'mcp__tandem__join' }, async ($, e) => {

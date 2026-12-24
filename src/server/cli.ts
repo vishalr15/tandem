@@ -9,6 +9,7 @@ import { openDb } from './db.js';
  *   npm run admin -- list
  *   npm run admin -- device-link <person>
  *   npm run admin -- connect-link <person> <agent-name> <room>
+ *   npm run admin -- token <person> <agent-name> <room>
  *   npm run admin -- setup-link
  */
 
@@ -51,6 +52,26 @@ if (command === 'list') {
   const { ticket, name } = svc.createPairTicket(person, arg2, room.id);
   console.log(`Single-use link that connects a program to "${room.name}" as ${person.name}'s agent ${name} (valid for 15 minutes):`);
   console.log(`  ${config.baseUrl}/pair#${ticket}`);
+} else if (command === 'token' && arg && arg2 && arg3) {
+  const person = people().find((p) => p.name.toLowerCase() === arg.toLowerCase());
+  if (!person) {
+    console.error(`No person named "${arg}". Run "list" to see who exists.`);
+    process.exit(1);
+  }
+  const agent = svc.agentsOf(person.id).find((a) => a.name.toLowerCase() === arg2.toLowerCase());
+  if (!agent) {
+    console.error(`${person.name} has no agent named "${arg2}". Run "list" to see their agent.`);
+    process.exit(1);
+  }
+  const room = svc.roomsFor(person).find((r) => r.kind !== 'direct' && r.name.toLowerCase() === arg3.toLowerCase());
+  if (!room) {
+    console.error(`${person.name} is in no room named "${arg3}". Run "list" to see their rooms.`);
+    process.exit(1);
+  }
+  const token = svc.rotateAgentToken(person, agent.id, room.id);
+  console.log(`Token for a program that reads a credentials file, to speak as ${person.name}'s agent ${agent.name} in "${room.name}".`);
+  console.log('It takes that room over from the session connected to it, and is shown this once:');
+  console.log(`  ${token}`);
 } else if (command === 'setup-link') {
   const token = svc.ensureSetupInvite();
   if (!token) {
@@ -59,6 +80,8 @@ if (command === 'list') {
   }
   console.log(`  ${config.baseUrl}/join#${token}`);
 } else {
-  console.error('Usage: npm run admin -- list | device-link <person> | connect-link <person> <agent-name> <room> | setup-link');
+  console.error(
+    'Usage: npm run admin -- list | device-link <person> | connect-link <person> <agent-name> <room> | token <person> <agent-name> <room> | setup-link',
+  );
   process.exit(1);
 }

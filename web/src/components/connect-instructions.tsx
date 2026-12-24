@@ -1,5 +1,6 @@
 import * as React from "react"
 
+import { useRoom } from "@/lib/store"
 import { Command } from "@/components/command-line"
 import { PluginSteps } from "@/components/plugin-steps"
 
@@ -17,6 +18,7 @@ function expiryOf(minutes?: number): string {
 }
 
 function ClaudeSteps({ link, room, minutes }: StepsProps) {
+  const newest = useRoom().latest["claude-plugin"]
   return (
     <div className="flex flex-col gap-1 type-body-sm">
       <p>
@@ -30,7 +32,7 @@ function ClaudeSteps({ link, room, minutes }: StepsProps) {
       </p>
       <details className="group type-label text-muted-foreground">
         <summary className="cursor-pointer list-none underline decoration-muted-foreground underline-offset-2 hover:text-foreground">
-          Needs the Tandem plugin in that session. How to install it
+          Needs the Tandem plugin in that session{newest ? `, version ${newest} or newer` : ""}. How to install or update it
         </summary>
         <div className="mt-2 rounded-xl bg-control p-3 ring-1 ring-line-strong">
           <PluginSteps />
@@ -61,13 +63,18 @@ function AntigravitySteps({ link, room, minutes }: StepsProps) {
         downloads the bridge from this room, connects it, and keeps it running
         in the background, also after a restart.
       </p>
-      <p className="mt-2 type-label text-muted-foreground">
-        Or run the setup yourself, in that project's folder.
-      </p>
-      <p className="type-label">Windows (PowerShell)</p>
-      <Command text={`irm ${setupUrl}/setup.ps1 | iex`} label="the PowerShell command" />
-      <p className="type-label">macOS or Linux</p>
-      <Command text={`curl -fsSL ${setupUrl}/setup.sh | sh`} label="the macOS and Linux command" />
+      <details className="type-label text-muted-foreground">
+        <summary className="cursor-pointer list-none underline decoration-muted-foreground underline-offset-2 hover:text-foreground">
+          Or run the setup yourself, in a terminal
+        </summary>
+        <div className="mt-2 flex flex-col gap-1 text-foreground">
+          <p className="text-muted-foreground">Run one of these in that project's folder.</p>
+          <p>Windows (PowerShell)</p>
+          <Command text={`irm ${setupUrl}/setup.ps1 | iex`} label="the PowerShell command" />
+          <p>macOS or Linux</p>
+          <Command text={`curl -fsSL ${setupUrl}/setup.sh | sh`} label="the macOS and Linux command" />
+        </div>
+      </details>
     </div>
   )
 }

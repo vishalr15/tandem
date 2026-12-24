@@ -401,6 +401,7 @@ export function createRequestHandler(deps: HttpDeps) {
           identities: svc.identitiesOf(me.id),
           agentIdleHours: deps.agentIdleHours,
           pluginMarketplace: deps.pluginMarketplace,
+          latest: deps.latest,
         });
       },
     ],

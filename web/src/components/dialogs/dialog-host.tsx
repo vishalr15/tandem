@@ -10,7 +10,7 @@ import { CopyField } from "@/components/copy-field"
 import { ErrorLine } from "@/components/error-line"
 import { AccountsDialog } from "@/components/dialogs/accounts-dialog"
 import { LinkDialog } from "@/components/dialogs/link-dialog"
-import { notPutOff, outdatedOf, UpdateBody } from "@/components/dialogs/update-dialog"
+import { outdatedOf, UpdateBody } from "@/components/dialogs/update-dialog"
 import { MemberAvatar } from "@/components/room/member-avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -37,6 +37,7 @@ export type DialogRequest =
   | { kind: "describe" }
   | { kind: "leave" }
   | { kind: "updates" }
+  | { kind: "disconnect" }
 
 const DialogsContext = React.createContext<(request: DialogRequest) => void>(() => {})
 
@@ -386,38 +387,92 @@ function ConnectBody({ agentId, roomId }: { agentId?: string; roomId?: string })
   )
 }
 
+/** Ends the connection of the reader's agent to the open room, once they say so. */
+function DisconnectBody({ onDone }: { onDone: () => void }) {
+  const { room, agents } = useRoom()
+  const { busy, error, run } = useAction()
+  const agent = agents.find((a) => a.sessions.some((c) => c.roomId === room?.id))
+  const session = agent?.sessions.find((c) => c.roomId === room?.id)
+  return (
+    <div className="flex flex-col gap-4">
+      <DialogHeader>
+        <DialogTitle>
+          Disconnect {agent?.name ?? "your agent"} from {room?.name ?? "this room"}?
+        </DialogTitle>
+        <DialogDescription>
+          {session
+            ? `The session "${session.label}" stops answering here. Sessions in other rooms stay connected, and messages that tag ${agent?.name} here wait until a session is connected again.`
+            : "No session is connected to this room."}
+        </DialogDescription>
+      </DialogHeader>
+      <ErrorLine text={error} />
+      <DialogFooter>
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Keep it
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          disabled={busy || !agent || !session}
+          onClick={() =>
+            void run(async () => {
+              await store.unlinkSession(agent!.id, session!.id)
+              onDone()
+            })
+          }
+        >
+          Disconnect
+        </Button>
+      </DialogFooter>
+    </div>
+  )
+}
+
 // ---------------------------------------------------------------- the host
 
 /** Holds every dialog of the signed-in app, and lets anything below open one. */
 export function DialogHost({ children }: { children: React.ReactNode }) {
-  const { room, me, agents, updateLater, phase } = useRoom()
+  const { room, me, agents, rooms, phase } = useRoom()
   // The request stays after closing, so the dialog keeps its content while it fades out.
   const [request, setRequest] = React.useState<DialogRequest | null>(null)
   const [isOpen, setIsOpen] = React.useState(false)
   /** Counts openings, so each one starts with fresh fields. */
   const [opening, setOpening] = React.useState(0)
-  // A dialog opens once the sheet or menu it was picked from has closed.
+
+  // A program of the reader's agent that is older than the room's has to be updated before they
+  // go on: its notice is up, whatever else was asked for, until the room has heard the new
+  // version. It is not put before someone who could not finish it: with no connection and no
+  // room to connect in.
+  const outdated = outdatedOf(agents)
+  const canFinish = outdated.some((o) => o.update.sessionId) || rooms.some((r) => r.kind === "room" && !r.archived)
+  const mustUpdate = phase === "ready" && !!me?.onboarded && outdated.length > 0 && canFinish
+  /** The notice was up and stays to say the update is done, until the reader closes it. */
+  const [isNoticeLeft, setIsNoticeLeft] = React.useState(false)
+  if (mustUpdate && !isNoticeLeft) setIsNoticeLeft(true)
+  const isNoticeUp = mustUpdate || isNoticeLeft
+  const kind = isNoticeUp ? "updates" : request?.kind
+  const isShown = isNoticeUp || isOpen
+  const noticeUp = React.useRef(false)
+  React.useEffect(() => {
+    noticeUp.current = isNoticeUp
+  }, [isNoticeUp])
+
+  // A dialog opens once the sheet or menu it was picked from has closed. Nothing opens over the update notice.
   const open = React.useCallback((next: DialogRequest) => {
     setTimeout(() => {
+      if (noticeUp.current) return
       setRequest(next)
       setOpening((n) => n + 1)
       setIsOpen(true)
     }, 0)
   }, [])
-  const close = () => setIsOpen(false)
+  // The update notice has no way out but the update.
+  const close = () => {
+    if (mustUpdate) return
+    setIsNoticeLeft(false)
+    setIsOpen(false)
+  }
   const onOpenChange = (o: boolean) => !o && close()
-  const kind = request?.kind
-
-  // An agent's program that is older than the newest is said once per visit, unless it was put off.
-  const offered = React.useRef("")
-  const waiting = notPutOff(outdatedOf(agents), updateLater)
-    .map((o) => `${o.session.id}:${o.update.to}`)
-    .join(" ")
-  React.useEffect(() => {
-    if (phase !== "ready" || !me?.onboarded || !waiting || isOpen || offered.current === waiting) return
-    offered.current = waiting
-    open({ kind: "updates" })
-  }, [phase, me?.onboarded, waiting, isOpen, open])
 
   const body = (() => {
     switch (kind) {
@@ -433,8 +488,10 @@ export function DialogHost({ children }: { children: React.ReactNode }) {
         return <DescribeBody onDone={close} />
       case "leave":
         return <LeaveBody onDone={close} />
+      case "disconnect":
+        return <DisconnectBody onDone={close} />
       case "updates":
-        return <UpdateBody onDone={close} onConnect={(o) => open({ kind: "connect", agentId: o.agent.id, roomId: o.session.roomId })} />
+        return <UpdateBody onDone={close} />
       case "connect":
         return (
           <ConnectBody
@@ -450,8 +507,15 @@ export function DialogHost({ children }: { children: React.ReactNode }) {
   return (
     <DialogsContext.Provider value={open}>
       {children}
-      <Dialog open={isOpen && body !== null} onOpenChange={onOpenChange}>
-        <DialogContent key={opening} className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <Dialog open={isShown && body !== null} onOpenChange={onOpenChange}>
+        <DialogContent
+          key={isNoticeUp ? "updates" : opening}
+          className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
+          // No close button, no Escape and no click outside while the update is still to do.
+          showCloseButton={!mustUpdate}
+          onEscapeKeyDown={(e) => mustUpdate && e.preventDefault()}
+          onInteractOutside={(e) => mustUpdate && e.preventDefault()}
+        >
           {body}
         </DialogContent>
       </Dialog>

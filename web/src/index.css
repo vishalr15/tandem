@@ -346,6 +346,54 @@ body {
 }
 
 /*
+ * A message brought into view from the quote of a reply to it: what it says is outlined for
+ * a moment, and the outline fades away. Only the bubble is marked, not the lines under it.
+ */
+[data-flash="true"] .flash-target {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+    animation: message-flash 1800ms ease-out both;
+}
+@keyframes message-flash {
+    0% {
+        outline-color: transparent;
+    }
+    12%,
+    60% {
+        outline-color: var(--ring);
+    }
+    100% {
+        outline-color: transparent;
+    }
+}
+
+/*
+ * Switching rooms. Placeholders stand in while a room is fetched, and come in a moment late
+ * so that a room that is here at once shows none. What was fetched then fades in.
+ */
+.room-loading {
+    animation: room-in 200ms 150ms ease-out both;
+}
+.room-loaded {
+    animation: room-in 220ms ease-out both;
+}
+@keyframes room-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .room-loading,
+    .room-loaded {
+        animation-duration: 1ms;
+        animation-delay: 0ms;
+    }
+}
+
+/*
  * A stack of request cards. The one in front is opaque, so the cards behind show only as
  * their edges: each is the front card's size, a step down and to the right of the one before.
  */

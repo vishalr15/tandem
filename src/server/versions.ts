@@ -17,7 +17,7 @@ export type Program = (typeof PROGRAMS)[number];
  * manifest, integrations/claude-app/.claude-plugin/plugin.json. The plugin's files are not
  * part of the running server, so its version is written here as well.
  */
-export const CLAUDE_PLUGIN_VERSION = '0.8.0';
+export const CLAUDE_PLUGIN_VERSION = '0.8.1';
 
 /** The newest version of each program, as this server ships it. Null: not known here. */
 export type Latest = Record<Program, string | null>;
@@ -60,7 +60,7 @@ export function readLatest(bridgeDir: string): Latest {
   };
 }
 
-/** What an owner is told about a connection whose program is older than the newest. */
+/** What an owner is told about a program of their agent's that is older than the newest. */
 export interface UpdateNeeded {
   program: Program;
   /** The version it runs, or null for a program from before it reported one. */
@@ -68,6 +68,11 @@ export interface UpdateNeeded {
   to: string;
   /** True when the program fetches the new version itself once its owner says so. */
   selfUpdate: boolean;
+  /** The connection it speaks through and that connection's room, or null when none is connected now. */
+  sessionId: string | null;
+  roomId: string | null;
+  /** The name its connection has or had: a project folder for Claude, a computer for the bridge. */
+  label: string | null;
 }
 
 /**
@@ -89,5 +94,39 @@ export function updateNeeded(agent: { client: Client | null }, s: AgentSession, 
   if (!program || !to) return null;
   const from = cleanVersion(s.programVersion);
   if (from && !isOlder(from, to)) return null;
-  return { program, from, to, selfUpdate: program === 'antigravity-bridge' && from !== null };
+  return { program, from, to, selfUpdate: program === 'antigravity-bridge' && from !== null, sessionId: s.id, roomId: s.roomId, label: s.label };
+}
+
+/**
+ * Every program of an agent's that is older than the newest. While the agent has
+ * connections, those are what it runs on, and each is judged by what it says. With none, the
+ * room goes by where its owner says it runs, or by what it last ran on when they have not
+ * said: an older version it remembers, or, for an agent that was connected once and never
+ * said what ran it, a program from before programs said so, which is older than any that does.
+ */
+export function updatesFor(
+  agent: { client: Client | null },
+  sessions: AgentSession[],
+  remembered: { program: string; version: string; label: string }[],
+  wasConnected: boolean,
+  latest: Latest,
+): UpdateNeeded[] {
+  if (sessions.length) return sessions.flatMap((s) => updateNeeded(agent, s, latest) ?? []);
+  const said: Program[] =
+    agent.client === 'claude'
+      ? ['claude-plugin']
+      : agent.client === 'antigravity'
+        ? ['antigravity-bridge']
+        : agent.client === null
+          ? remembered.map((r) => r.program).filter(isProgram)
+          : [];
+  const out: UpdateNeeded[] = [];
+  for (const program of said) {
+    const to = latest[program];
+    const last = remembered.find((r) => r.program === program);
+    const from = last ? cleanVersion(last.version) : null;
+    if (!to || (from && !isOlder(from, to)) || (!last && !wasConnected)) continue;
+    out.push({ program, from, to, selfUpdate: false, sessionId: null, roomId: null, label: last?.label || null });
+  }
+  return out;
 }

@@ -161,14 +161,6 @@ function RoomRow({ room, active, onPick }: { room: RoomSummary; active: boolean;
   )
 }
 
-/** How many of the reader's rooms their agent is connected to, in a few words. */
-function agentLine(agents: { name: string; sessions: unknown[] }[], roomCount: number): string {
-  const agent = agents[0]
-  if (!agent) return "No agent yet"
-  const connected = agent.sessions.length
-  if (!connected) return `${agent.name} is not connected`
-  return `${agent.name}: ${connected} of ${Math.max(roomCount, connected)} ${roomCount === 1 ? "room" : "rooms"}`
-}
 
 /** The agents seen in any room this session, connected ones first. */
 function AgentsOnlineMenu() {
@@ -236,9 +228,9 @@ function NotificationsOffer() {
   )
 }
 
-/** The foot of the left panel: the reader, how their agents stand, their menu and Settings. */
+/** The foot of the left panel: the reader, their menu and Settings. */
 function AccountRow({ onNavigate }: { onNavigate?: () => void }) {
-  const { me, agents, rooms, providers, notificationsOn } = useRoom()
+  const { me, agents, providers, notificationsOn } = useRoom()
   const { theme, setTheme } = useTheme()
   const dialogs = useDialogs()
   const [notice, setNotice] = React.useState("")
@@ -258,13 +250,7 @@ function AccountRow({ onNavigate }: { onNavigate?: () => void }) {
             className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 text-left hover:bg-surface-raised"
           >
             <MemberAvatar name={me.name} kind="person" avatarUrl={me.avatarUrl} identity={me.id} />
-            <span className="min-w-0">
-              <span className="block truncate type-body-sm font-medium">{me.name}</span>
-              <span className="flex items-center gap-1.5 truncate type-label font-normal text-muted-foreground">
-                {agents.some((a) => a.online) && <span className="size-[7px] shrink-0 rounded-full bg-online" aria-hidden />}
-                {agentLine(agents, rooms.filter((r) => r.kind === "room").length)}
-              </span>
-            </span>
+            <span className="min-w-0 truncate type-body-sm font-medium">{me.name}</span>
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="w-64">

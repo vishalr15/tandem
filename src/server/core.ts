@@ -742,8 +742,27 @@ export class RoomService {
       )
       .run(program, version, sessionId, program, version);
     if (!info.changes) return;
-    const row = this.db.prepare('SELECT agent_id FROM agent_sessions WHERE id = ?').get(sessionId) as { agent_id: string } | undefined;
-    if (row) this.emit({ type: 'members', userId: row.agent_id });
+    const row = this.db.prepare('SELECT agent_id, label FROM agent_sessions WHERE id = ?').get(sessionId) as
+      | { agent_id: string; label: string }
+      | undefined;
+    if (!row) return;
+    // Kept with the agent too, where it outlasts the connection.
+    this.db
+      .prepare(
+        `INSERT INTO agent_programs (agent_id, program, version, label, seen_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (agent_id, program) DO UPDATE SET version = excluded.version, label = excluded.label, seen_at = excluded.seen_at`,
+      )
+      .run(row.agent_id, program, version, row.label, this.now());
+    this.emit({ type: 'members', userId: row.agent_id });
+  }
+
+  /** What each kind of program last said of itself while speaking for an agent. */
+  programsOf(agentId: string): { program: string; version: string; label: string }[] {
+    return this.db.prepare('SELECT program, version, label FROM agent_programs WHERE agent_id = ? ORDER BY program').all(agentId) as {
+      program: string;
+      version: string;
+      label: string;
+    }[];
   }
 
   /** Disconnects the agent from one room: that connection's token stops working at once. */

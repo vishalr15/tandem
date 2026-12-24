@@ -1,6 +1,6 @@
 import type { Activity, ActionResult, Approval, Delivery, FileRecord, Message, Room, RoomService, User } from './core.js';
 import { RoomError } from './core.js';
-import { updateNeeded, type Latest } from './versions.js';
+import { updateNeeded, updatesFor, type Latest } from './versions.js';
 
 /** JSON shapes sent to browsers and agents. Built here so no row leaves the server unfiltered. */
 
@@ -35,6 +35,8 @@ export function agentViewForOwner(
   isSessionOnline: (id: string) => boolean,
   latest: Latest,
 ) {
+  const sessions = svc.sessionsOf(a.id);
+  const idleRooms = svc.idleRoomsOf(a);
   return {
     ...userView(svc, a),
     description: a.description,
@@ -42,9 +44,11 @@ export function agentViewForOwner(
     client: a.client,
     reviewReplies: a.reviewReplies,
     /** Rooms it was disconnected from for being idle and is not connected to again, with when. */
-    idleRooms: svc.idleRoomsOf(a),
+    idleRooms,
+    /** Its programs that are older than the newest, connected now or not. */
+    updates: updatesFor(a, sessions, svc.programsOf(a.id), Object.keys(idleRooms).length > 0, latest),
     /** Its connections: one program per room it is connected to. */
-    sessions: svc.sessionsOf(a.id).map((s) => ({
+    sessions: sessions.map((s) => ({
       id: s.id,
       roomId: s.roomId,
       label: s.label,

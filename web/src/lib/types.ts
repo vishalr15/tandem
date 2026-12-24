@@ -93,7 +93,7 @@ export interface RoomSummary {
   directWith: UserView | null
 }
 
-/** What an owner is told about a connection whose program is older than the newest. */
+/** What an owner is told about a program of their agent's that is older than the newest. */
 export interface UpdateNeeded {
   program: "claude-plugin" | "antigravity-bridge"
   /** The version it runs, or null for a program from before it reported one. */
@@ -101,6 +101,11 @@ export interface UpdateNeeded {
   to: string
   /** True when the program fetches the new version itself once its owner says so. */
   selfUpdate: boolean
+  /** The connection it speaks through and that connection's room, or null when none is connected now. */
+  sessionId: string | null
+  roomId: string | null
+  /** The name its connection has or had: a project folder for Claude, a computer for the bridge. */
+  label: string | null
 }
 
 /** One connection of an agent: the program that speaks as it in one room. */
@@ -127,6 +132,8 @@ export interface AgentView extends UserView {
   idleRooms: Record<string, number>
   /** Its connections: one program for each room it is connected to. */
   sessions: SessionView[]
+  /** Its programs that are older than the newest, connected now or not. */
+  updates: UpdateNeeded[]
 }
 
 export type ApprovalKind = "relay" | "ask" | "tool" | "post"
@@ -173,6 +180,8 @@ export interface MeResponse {
   agentIdleHours?: number
   /** Where the Claude plugin is installed from, when the room's owner has named it. */
   pluginMarketplace?: string | null
+  /** The newest version of each program that connects an agent, by the program's name. */
+  latest?: Record<string, string | null>
 }
 
 export interface RoomResponse {

@@ -476,7 +476,7 @@ test('a message without a tag that follows the agent\'s own is told as a likely 
 })
 
 test('the plugin says its version with each request, and says once when the room ships a newer one', async ($, on) => {
-  const { calls, toasts, clock } = world(on, {
+  const { calls, toasts, prompts, clock } = world(on, {
     ...pairRoute,
     'GET /api/agent/events': () => ({ deliveries: [], approvals: [], latest: { 'claude-plugin': '10.0.0', 'antigravity-bridge': '1.0.0' } }),
     'POST /api/agent/tools/whoami': () => ({ result: { rooms: [] } }),
@@ -492,10 +492,18 @@ test('the plugin says its version with each request, and says once when the room
   expect(asked[0]?.headers['x-tandem-program']).toBe('claude-plugin/9.9.9')
   const said = toasts.filter(t => t.includes('is out'))
   expect(said).toEqual([
-    'tandem 10.0.0 is out, and this is 9.9.9. In a terminal: claude plugin marketplace update tandem, then claude plugin update tandem@tandem, then restart Claude.',
+    'tandem 10.0.0 is out, and this is 9.9.9. Type /room update here and Claude updates it; then restart Claude.',
   ])
   const status = await $.command.run({ command: 'room', args: 'status', origin: TYPED, presentation: SCREEN })
   expect(String(status.text)).toContain('update: tandem 10.0.0 is out.')
+
+  // /room update hands Claude the commands to run, so nobody opens a terminal.
+  const before = prompts.length
+  const ran = await $.command.run({ command: 'room', args: 'update', origin: TYPED, presentation: SCREEN })
+  expect(String(ran.text)).toContain('Asking Claude to update the Tandem plugin')
+  await clock.advance(200)
+  expect(prompts.length).toBe(before + 1)
+  expect(prompts.at(-1)).toContain('Run "claude plugin marketplace update tandem" and then "claude plugin update tandem@tandem"')
 })
 
 test('/room leave forgets the credentials, tells the room, and stops asking it', async ($, on) => {

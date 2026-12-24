@@ -71,6 +71,13 @@ export function suggestedAgentName(personName: string, taken: string[]): string 
   )
 }
 
+/**
+ * What a person sends in a Claude Code session to have Claude update the Tandem plugin: Claude
+ * updates a plugin only from its own commands, and the session can run them.
+ */
+export const CLAUDE_UPDATE_PROMPT =
+  'Update the Tandem plugin for me. Run "claude plugin marketplace update tandem" and then "claude plugin update tandem@tandem". If the claude command is not found, use the Claude Code program that is running this session. Then tell me to restart Claude.'
+
 export const CLIENT_LABELS: Record<string, string> = {
   claude: "Claude",
   antigravity: "Antigravity",

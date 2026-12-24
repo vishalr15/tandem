@@ -10,6 +10,7 @@ import {
   Pencil,
   ShieldCheck,
   Text,
+  Unplug,
   Upload,
   UserPlus,
   Users,
@@ -37,11 +38,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 
 /** The room's options: people, description, notifications, name, archive, leave. */
 function RoomOptions() {
-  const { room } = useRoom()
+  const { room, agents } = useRoom()
   const dialogs = useDialogs()
   const [error, setError] = React.useState("")
   if (!room) return null
   const isRoom = room.kind !== "direct"
+  const connected = agents.find((a) => connectionIn(a, room.id))
   const act = (work: () => Promise<void>) => {
     setError("")
     work().catch((err) => setError(messageOf(err)))
@@ -72,8 +74,13 @@ function RoomOptions() {
         {isRoom && (
           <>
             <DropdownMenuItem onSelect={() => dialogs({ kind: "connect" })}>
-              <Bot /> Connect your agent
+              <Bot /> {connected ? "Connect another session" : "Connect your agent"}
             </DropdownMenuItem>
+            {connected && (
+              <DropdownMenuItem onSelect={() => dialogs({ kind: "disconnect" })}>
+                <Unplug /> Disconnect {connected.name}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
           </>
         )}
@@ -137,7 +144,10 @@ export function Conversation({
   const absent = !mine.some((a) => answersIn(a, room.id))
   const stopped = mine.find((a) => connectionIn(a, room.id))
   const title = direct ? (room.directWith?.name ?? room.name) : room.name
-  const counts = `${people.length} ${people.length === 1 ? "person" : "people"} · ${agents.length} ${agents.length === 1 ? "agent" : "agents"}`
+  // While the room's members are still being fetched, the counts the room list has stand in.
+  const peopleCount = members.length ? people.length : room.people
+  const agentCount = members.length ? agents.length : room.agents
+  const counts = `${peopleCount} ${peopleCount === 1 ? "person" : "people"} · ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
 
   const hasFiles = (e: React.DragEvent) => [...e.dataTransfer.types].includes("Files")
 
