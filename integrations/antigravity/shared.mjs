@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * @typedef {object} BridgeConfig
@@ -34,6 +35,19 @@ import { dirname, join } from 'node:path';
  * @property {{room: string, messageId: number|null, authority: string, sender: string}|null} current
  * @property {Record<string, number>} attempts   Times each delivery has been started.
  */
+
+/** The folder this file is in, which holds the bridge's files. */
+export const BRIDGE_DIR = dirname(fileURLToPath(import.meta.url));
+
+/** The version of the bridge's files, from version.json beside them. "0.0.0" when that cannot be read. */
+export function bridgeVersion() {
+  try {
+    const version = String(JSON.parse(readFileSync(join(BRIDGE_DIR, 'version.json'), 'utf8')).version ?? '');
+    return /^\d+\.\d+\.\d+$/.test(version) ? version : '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
 
 /** The folder that holds this computer's room connections. */
 export function homeDir() {

@@ -6,6 +6,7 @@ import { RoomError, type RoomService, type User } from './core.js';
 import { cleanName, detectType, FILE_LIMITS, type FileStore } from './files.js';
 import { handleMcpRequest, runAgentTool } from './mcp.js';
 import { isProviderName, type OAuth } from './oauth.js';
+import { cleanVersion, isProgram, type Latest } from './versions.js';
 import { activityView, AGENT_RULES, agentViewForOwner, approvalViewForAgent, approvalViewForOwner, deliveryView, fileView, messageViewForPerson, pictureOf, resolveRoomForAgent, roomSummary, userView } from './views.js';
 import type { Hub } from './ws.js';
 
@@ -43,6 +44,8 @@ export interface HttpDeps {
   pluginMarketplace: string | null;
   /** Folder holding the Antigravity bridge's files, which setup scripts download. */
   bridgeDir: string;
+  /** The newest version of each program that connects an agent, as this server ships it. */
+  latest: Latest;
 }
 
 interface Ctx {
@@ -179,6 +182,10 @@ export function createRequestHandler(deps: HttpDeps) {
     }
     svc.touchSession(found.sessionId);
     deps.hub().touch(found.agent, found.sessionId, found.roomId);
+    // A program says which it is and its version with each request: "claude-plugin/1.2.3".
+    const [program, version] = String(c.req.headers['x-tandem-program'] ?? '').split('/');
+    const clean = cleanVersion(version);
+    if (isProgram(program) && clean) svc.noteProgram(found.sessionId, program, clean);
     return found;
   }
 
@@ -217,7 +224,7 @@ export function createRequestHandler(deps: HttpDeps) {
   /** A person is online or not; an agent is online in the rooms it has a live connection to. */
   const isOnlineIn = (u: User, roomId: string) => (u.kind === 'agent' ? deps.hub().isAgentOnlineIn(u.id, roomId) : isOnline(u.id));
   const isSessionOnline = (id: string) => deps.hub().isSessionOnline(id);
-  const agentView = (a: User) => agentViewForOwner(svc, a, isOnline, isSessionOnline);
+  const agentView = (a: User) => agentViewForOwner(svc, a, isOnline, isSessionOnline, deps.latest);
 
   function setCookie(c: Ctx, name: string, value: string, path: string, maxAgeSeconds: number): void {
     const parts = [`${name}=${encodeURIComponent(value)}`, `Path=${path}`, 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAgeSeconds}`];
@@ -660,6 +667,16 @@ export function createRequestHandler(deps: HttpDeps) {
       },
     ],
     [
+      // The owner tells the program behind a connection to fetch the newest version of itself.
+      // Says whether a program was there to hear it: one that is not running cannot.
+      'POST',
+      /^\/api\/agents\/([\w-]+)\/sessions\/([\w-]+)\/update$/,
+      (c) => {
+        const session = svc.ownSession(requirePerson(c), c.params[0]!, c.params[1]!);
+        sendJson(c.res, 200, { sent: deps.hub().askToUpdate(session.id, deps.latest['antigravity-bridge']) });
+      },
+    ],
+    [
       'POST',
       /^\/api\/agents\/connect$/,
       (c) => {
@@ -738,6 +755,27 @@ export function createRequestHandler(deps: HttpDeps) {
       },
     ],
     [
+      // The bridge's files as this server ships them, for a bridge that updates itself.
+      'GET',
+      /^\/api\/agent\/bridge$/,
+      (c) => {
+        requireComputer(c);
+        sendJson(c.res, 200, { version: deps.latest['antigravity-bridge'], files: BRIDGE_FILES });
+      },
+    ],
+    [
+      'GET',
+      /^\/api\/agent\/bridge\/([\w.-]+)$/,
+      async (c) => {
+        requireComputer(c);
+        const name = c.params[0]!;
+        if (!(BRIDGE_FILES as readonly string[]).includes(name)) throw new RoomError(404, 'not_found', 'No such file.');
+        const bytes = await readFile(join(deps.bridgeDir, name));
+        c.res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' });
+        c.res.end(bytes);
+      },
+    ],
+    [
       // A program ends its own connection, when its person disconnects it there.
       'POST',
       /^\/api\/agent\/disconnect$/,
@@ -776,6 +814,8 @@ export function createRequestHandler(deps: HttpDeps) {
           room: room ? { id: room.id, name: room.name } : null,
           deliveries: deliveries.map((d) => deliveryView(svc, d)),
           approvals: notices.map((a) => approvalViewForAgent(svc, a)),
+          /** The newest version of each program, for one that is older to tell its person. */
+          latest: deps.latest,
         });
       },
     ],

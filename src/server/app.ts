@@ -9,6 +9,7 @@ import { openDb } from './db.js';
 import { FileStore } from './files.js';
 import { cookieValue, createRequestHandler, sameOrigin, SESSION_COOKIE } from './http.js';
 import { OAuth, type OAuthConfig } from './oauth.js';
+import { readLatest } from './versions.js';
 import { Hub } from './ws.js';
 
 export interface AppOptions {
@@ -80,6 +81,7 @@ export function createApp(opts: AppOptions): App {
     publicUrl: opts.publicUrl?.replace(/\/+$/, '') || null,
     staticDir: opts.staticDir ?? WEB_DIR,
     bridgeDir: opts.bridgeDir ?? BRIDGE_DIR,
+    latest: readLatest(opts.bridgeDir ?? BRIDGE_DIR),
     contactEmail: opts.contactEmail ?? null,
     agentIdleHours,
     pluginMarketplace: opts.pluginMarketplace ?? null,

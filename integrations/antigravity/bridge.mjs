@@ -23,21 +23,59 @@
  *   node bridge.mjs                 run the bridge for every room connected here
  *
  * With --config path\to\bridge.json, both work on that one settings file instead.
+ *
+ * The bridge tells the room its version. When the agent's owner asks for it in the room, the
+ * bridge fetches its files again from that room, puts them in place of its own, and starts
+ * again from them. For that the process started here only keeps the bridge going: the work
+ * is done by a child started from this same file, which it starts again after an update.
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { explicitConfig, pidPath, readConfig, readState, roomConfigPaths, statePath, writeState } from './shared.mjs';
+import { BRIDGE_DIR, bridgeVersion, explicitConfig, pidPath, readConfig, readState, roomConfigPaths, statePath, writeState } from './shared.mjs';
 
 const MAX_ATTEMPTS = 2;
 const MAX_REPLY_CHARS = 7900;
 const KEPT_CONVERSATIONS = 20;
 
+/** What the working process ends with once it has put new files in place and is to be started again from them. */
+const RESTART = 75;
+/** The version of the files this process was started from, and how it names itself to the room. */
+const VERSION = bridgeVersion();
+const PROGRAM = `antigravity-bridge/${VERSION}`;
+
 if (process.argv[2] === 'join') {
-  const { join } = await import('./join.mjs');
-  process.exit(await join(process.argv.slice(3)));
+  const { join: joinRoom } = await import('./join.mjs');
+  process.exit(await joinRoom(process.argv.slice(3)));
+}
+
+if (process.env.TANDEM_BRIDGE_WORKER !== '1') {
+  // This process only keeps the bridge going. A child started from this same file does the
+  // work, and is started again when it has updated the bridge's files.
+  /** @type {import('node:child_process').ChildProcess | null} */
+  let worker = null;
+  const start = () => {
+    // The child is started the way this process was, with Node's own flags as well.
+    const child = spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
+      stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
+      env: { ...process.env, TANDEM_BRIDGE_WORKER: '1', TANDEM_BRIDGE_PID: String(process.pid) },
+    });
+    worker = child;
+    child.on('error', (err) => {
+      console.error(`the bridge could not be started: ${err.message}`);
+      process.exit(1);
+    });
+    child.on('exit', (code) => {
+      if (code === RESTART) start();
+      else process.exit(code ?? 0);
+    });
+  };
+  for (const signal of /** @type {const} */ (['SIGINT', 'SIGTERM'])) process.on(signal, () => worker?.kill(signal));
+  start();
+  // Nothing below runs in this process: it waits here for as long as the bridge runs.
+  await new Promise(() => {});
 }
 
 /** @param {...unknown} parts */
@@ -50,7 +88,7 @@ function say(...parts) {
  * @param {string} cfgPath
  * @param {{onNewSettings: () => void}} hooks  `onNewSettings` runs when the room has ended the
  *   connection and a new link has since written new settings.
- * @returns {{stop: () => void}}
+ * @returns {{stop: () => void, isBusy: () => boolean}}
  */
 function runRoom(cfgPath, hooks) {
   const config = readConfig(cfgPath);
@@ -85,6 +123,7 @@ function runRoom(cfgPath, hooks) {
       method,
       headers: {
         Authorization: `Bearer ${config.token}`,
+        'X-Tandem-Program': PROGRAM,
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -469,7 +508,7 @@ function runRoom(cfgPath, hooks) {
     let keepAlive = /** @type {NodeJS.Timeout | undefined} */ (undefined);
 
     ws.addEventListener('open', () => {
-      ws.send(JSON.stringify({ type: 'auth', token: config.token }));
+      ws.send(JSON.stringify({ type: 'auth', token: config.token, program: 'antigravity-bridge', version: VERSION }));
       keepAlive = setInterval(() => {
         // A connection that went silent is closed here, which triggers the reconnect below.
         if (Date.now() - lastHeard > 70_000) ws.close();
@@ -497,6 +536,9 @@ function runRoom(cfgPath, hooks) {
       } else if (event.type === 'approval' && event.approval.kind === 'ask' && !event.answered_inline) {
         queue.push({ kind: 'approval', approval: event.approval });
         void pump();
+      } else if (event.type === 'update') {
+        // The agent's owner asked for it in the room.
+        void updateBridge(config, log);
       } else if (event.type === 'approval' && event.approval.kind === 'post' && event.approval.status !== 'pending') {
         log(event.approval.status === 'allowed' ? 'the owner allowed the held reply: it is posted' : `the held reply was not posted (${event.approval.status})`);
       }
@@ -525,12 +567,61 @@ function runRoom(cfgPath, hooks) {
   log(`workspace: ${config.workspace || process.cwd()}`);
   void connectRoom();
 
-  return { stop };
+  return { stop, isBusy: () => busy };
+}
+
+// ---------------------------------------------------------------- updating the bridge
+
+let isUpdating = false;
+
+/**
+ * Fetches the bridge's files from the room a connection is to, puts them in place of the
+ * files this process was started from once no room is in the middle of a turn, and ends, for
+ * the process that keeps the bridge going to start it again from them.
+ * @param {import('./shared.mjs').BridgeConfig} config
+ * @param {(...parts: unknown[]) => void} log
+ */
+async function updateBridge(config, log) {
+  if (isUpdating) return;
+  isUpdating = true;
+  try {
+    const headers = { Authorization: `Bearer ${config.token}`, 'X-Tandem-Program': PROGRAM };
+    const listed = await fetch(`${config.url}/api/agent/bridge`, { headers, signal: AbortSignal.timeout(20_000) });
+    const list = /** @type {any} */ (await listed.json().catch(() => ({})));
+    if (!listed.ok || !Array.isArray(list.files) || !list.files.length) throw new Error('the room did not say which files the bridge has');
+    if (list.version === VERSION) {
+      log(`the bridge is at ${VERSION} already`);
+      return;
+    }
+    /** @type {{name: string, bytes: Buffer}[]} */
+    const fetched = [];
+    for (const name of list.files.map(String)) {
+      if (!/^[A-Za-z0-9][\w.-]*$/.test(name)) throw new Error(`the room named a file this bridge will not write: ${name}`);
+      const res = await fetch(`${config.url}/api/agent/bridge/${name}`, { headers, signal: AbortSignal.timeout(30_000) });
+      const bytes = Buffer.from(await res.arrayBuffer());
+      if (!res.ok || !bytes.length) throw new Error(`${name} could not be fetched (${res.status})`);
+      fetched.push({ name, bytes });
+    }
+    // Every file is here. Turns in progress finish first, then the files are swapped in together.
+    const patience = Date.now() + 10 * 60 * 1000;
+    while ([...serving.values()].some((room) => room.isBusy()) && Date.now() < patience) {
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    for (const f of fetched) writeFileSync(join(BRIDGE_DIR, `${f.name}.new`), f.bytes);
+    for (const f of fetched) renameSync(join(BRIDGE_DIR, `${f.name}.new`), join(BRIDGE_DIR, f.name));
+    log(`updated the bridge from ${VERSION} to ${list.version}: starting again`);
+    for (const room of serving.values()) room.stop();
+    process.exit(RESTART);
+  } catch (err) {
+    log('could not update the bridge:', /** @type {Error} */ (err).message);
+  } finally {
+    isUpdating = false;
+  }
 }
 
 // ---------------------------------------------------------------- which rooms to serve
 
-/** @type {Map<string, {stop: () => void}>} */
+/** @type {Map<string, {stop: () => void, isBusy: () => boolean}>} */
 const serving = new Map();
 /** Settings files that could not be used, with when each was last changed, so each is reported once. */
 const unusable = new Map();
@@ -559,10 +650,11 @@ function serve(path, onNewSettings) {
 const named = explicitConfig();
 if (named) {
   // One settings file: whatever keeps this process running starts it again with new settings.
-  runRoom(named, { onNewSettings: () => process.exit(0) });
+  serving.set(named, runRoom(named, { onNewSettings: () => process.exit(0) }));
 } else {
   mkdirSync(dirname(pidPath()), { recursive: true });
-  writeFileSync(pidPath(), JSON.stringify({ pid: process.pid }));
+  // The process to stop is the one that keeps the bridge going: this one ends with it.
+  writeFileSync(pidPath(), JSON.stringify({ pid: Number(process.env.TANDEM_BRIDGE_PID) || process.pid }));
   let saidNone = false;
   const look = () => {
     const paths = roomConfigPaths();
@@ -588,9 +680,11 @@ if (named) {
   setInterval(look, 5000);
 }
 
-for (const signal of /** @type {const} */ (['SIGINT', 'SIGTERM'])) {
-  process.on(signal, () => {
-    for (const room of serving.values()) room.stop();
-    process.exit(0);
-  });
+/** Ends every room's session and this process. */
+function end() {
+  for (const room of serving.values()) room.stop();
+  process.exit(0);
 }
+for (const signal of /** @type {const} */ (['SIGINT', 'SIGTERM'])) process.on(signal, end);
+// The process that keeps the bridge going is gone: the bridge goes with it.
+process.on('disconnect', end);

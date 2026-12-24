@@ -10,6 +10,7 @@ import { CopyField } from "@/components/copy-field"
 import { ErrorLine } from "@/components/error-line"
 import { AccountsDialog } from "@/components/dialogs/accounts-dialog"
 import { LinkDialog } from "@/components/dialogs/link-dialog"
+import { notPutOff, outdatedOf, UpdateBody } from "@/components/dialogs/update-dialog"
 import { MemberAvatar } from "@/components/room/member-avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -35,6 +36,7 @@ export type DialogRequest =
   | { kind: "rename" }
   | { kind: "describe" }
   | { kind: "leave" }
+  | { kind: "updates" }
 
 const DialogsContext = React.createContext<(request: DialogRequest) => void>(() => {})
 
@@ -388,7 +390,7 @@ function ConnectBody({ agentId, roomId }: { agentId?: string; roomId?: string })
 
 /** Holds every dialog of the signed-in app, and lets anything below open one. */
 export function DialogHost({ children }: { children: React.ReactNode }) {
-  const { room, me } = useRoom()
+  const { room, me, agents, updateLater, phase } = useRoom()
   // The request stays after closing, so the dialog keeps its content while it fades out.
   const [request, setRequest] = React.useState<DialogRequest | null>(null)
   const [isOpen, setIsOpen] = React.useState(false)
@@ -406,6 +408,17 @@ export function DialogHost({ children }: { children: React.ReactNode }) {
   const onOpenChange = (o: boolean) => !o && close()
   const kind = request?.kind
 
+  // An agent's program that is older than the newest is said once per visit, unless it was put off.
+  const offered = React.useRef("")
+  const waiting = notPutOff(outdatedOf(agents), updateLater)
+    .map((o) => `${o.session.id}:${o.update.to}`)
+    .join(" ")
+  React.useEffect(() => {
+    if (phase !== "ready" || !me?.onboarded || !waiting || isOpen || offered.current === waiting) return
+    offered.current = waiting
+    open({ kind: "updates" })
+  }, [phase, me?.onboarded, waiting, isOpen, open])
+
   const body = (() => {
     switch (kind) {
       case "newRoom":
@@ -420,6 +433,8 @@ export function DialogHost({ children }: { children: React.ReactNode }) {
         return <DescribeBody onDone={close} />
       case "leave":
         return <LeaveBody onDone={close} />
+      case "updates":
+        return <UpdateBody onDone={close} onConnect={(o) => open({ kind: "connect", agentId: o.agent.id, roomId: o.session.roomId })} />
       case "connect":
         return (
           <ConnectBody

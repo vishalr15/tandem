@@ -23,6 +23,7 @@ const PAGE = 50
 const ROOM_KEY = "ar_room"
 const NOTIFY_KEY = "ar_notify"
 const BANNER_KEY = "ar_rule_note_dismissed"
+const UPDATE_KEY = "ar_update_later"
 
 /** What the main column shows. */
 export type View =
@@ -80,6 +81,8 @@ export interface RoomState {
   bannerDismissed: boolean
   /** The message the next one from the message box will answer. */
   replyingTo: MessageView | null
+  /** Updates the person put off: the version each connection was offered, by connection id. */
+  updateLater: Record<string, string>
 }
 
 const initial: RoomState = {
@@ -112,6 +115,17 @@ const initial: RoomState = {
   notificationsDecided: false,
   bannerDismissed: false,
   replyingTo: null,
+  updateLater: {},
+}
+
+/** The updates this browser's person put off, as kept between visits. */
+function readPutOff(): Record<string, string> {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(UPDATE_KEY) ?? "{}")
+    return kept && typeof kept === "object" ? (kept as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
 }
 
 /** How many requests that ended by themselves stay in view. */
@@ -243,6 +257,7 @@ class RoomStore {
         Notification.permission === "granted",
       notificationsDecided: localStorage.getItem(NOTIFY_KEY) !== null,
       bannerDismissed: localStorage.getItem(BANNER_KEY) === "1",
+      updateLater: readPutOff(),
     })
     try {
       if (!this.state.providers.length) await this.loadProviders()
@@ -459,6 +474,21 @@ class RoomStore {
         )
       }
     }, 1000)
+  }
+
+  // ---------------------------------------------------------------- updates
+
+  /** Tells the program behind a connection to fetch its newest version, and says whether one was there to hear it. */
+  async askToUpdate(agentId: string, sessionId: string): Promise<boolean> {
+    const data = await api<{ sent: boolean }>("POST", `/api/agents/${agentId}/sessions/${sessionId}/update`, {})
+    return data.sent
+  }
+
+  /** Remembers that the person put these updates off, until a newer version is offered. */
+  putOffUpdates(list: { id: string; to: string }[]) {
+    const updateLater = { ...this.state.updateLater, ...Object.fromEntries(list.map((u) => [u.id, u.to])) }
+    localStorage.setItem(UPDATE_KEY, JSON.stringify(updateLater))
+    this.set({ updateLater })
   }
 
   // ---------------------------------------------------------------- approvals

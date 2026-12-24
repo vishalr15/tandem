@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Delivery, RoomService, ServerEvent, User } from './core.js';
+import { cleanVersion, isProgram } from './versions.js';
 import { activityView, approvalViewForAgent, approvalViewForOwner, deliveryView, messageViewForPerson, userView } from './views.js';
 
 interface Conn {
@@ -52,6 +53,20 @@ export class Hub {
     if (!wasOnline) this.announceAgent(agent.id, roomId, sessionId, true);
   }
 
+  /**
+   * Tells the program behind a connection to fetch the newest version of itself, and says
+   * whether one was listening. Only a program that holds a socket can be told.
+   */
+  askToUpdate(sessionId: string, version: string | null): boolean {
+    let isTold = false;
+    for (const c of this.conns) {
+      if (c.sessionId !== sessionId) continue;
+      this.send(c, { type: 'update', version });
+      isTold = true;
+    }
+    return isTold;
+  }
+
   /** True while one of an agent's connections holds a socket or has asked lately. */
   isSessionOnline(sessionId: string): boolean {
     for (const c of this.conns) if (c.sessionId === sessionId) return true;
@@ -100,7 +115,7 @@ export class Hub {
     }
 
     ws.on('message', (data) => {
-      let msg: { type?: unknown; token?: unknown };
+      let msg: { type?: unknown; token?: unknown; program?: unknown; version?: unknown };
       try {
         msg = JSON.parse(String(data));
       } catch {
@@ -117,6 +132,9 @@ export class Hub {
         conn.sessionId = found.sessionId;
         conn.roomId = found.roomId;
         this.svc.touchSession(found.sessionId);
+        // A program says which it is and its version as it signs in.
+        const version = cleanVersion(msg.version);
+        if (isProgram(msg.program) && version) this.svc.noteProgram(found.sessionId, msg.program, version);
         this.signInAgent(conn, found.agent, wasOnline);
         return;
       }

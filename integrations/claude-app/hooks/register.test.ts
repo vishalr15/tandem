@@ -202,7 +202,7 @@ test("a room tool is refused until the project is connected, then goes to the ro
   expect(calls[1]).toEqual({
     url: 'https://room.example/api/agent/tools/reply',
     method: 'POST',
-    headers: { authorization: 'Bearer ara_secret', 'content-type': 'application/json' },
+    headers: { authorization: 'Bearer ara_secret', 'x-tandem-program': 'claude-plugin/9.9.9', 'content-type': 'application/json' },
     body: { text: 'hello', room: 'Workshop' },
   })
 })
@@ -473,6 +473,29 @@ test('a message without a tag that follows the agent\'s own is told as a likely 
     'Addressed to you: not by a tag. It comes right after your message #40 to Sam, so it is most likely a follow-up to you. Answer it if it goes on with that exchange. If it is meant for someone else or needs no answer, do nothing, and post nothing.',
   )
   expect(lines.at(-1)).toContain('put it in a fenced code block with its language')
+})
+
+test('the plugin says its version with each request, and says once when the room ships a newer one', async ($, on) => {
+  const { calls, toasts, clock } = world(on, {
+    ...pairRoute,
+    'GET /api/agent/events': () => ({ deliveries: [], approvals: [], latest: { 'claude-plugin': '10.0.0', 'antigravity-bridge': '1.0.0' } }),
+    'POST /api/agent/tools/whoami': () => ({ result: { rooms: [] } }),
+    'POST /api/agent/tools/pending_approvals': () => ({ result: { approvals: [] } }),
+  })
+  await $.session.start({ cwd: '/work/workshop', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'room', args: `join ${LINK}`, origin: TYPED, presentation: SCREEN })
+  await clock.advance(2000)
+  await clock.advance(30_000)
+
+  const asked = calls.filter(c => c.url.includes('/api/agent/events'))
+  expect(asked.length).toBeGreaterThan(1)
+  expect(asked[0]?.headers['x-tandem-program']).toBe('claude-plugin/9.9.9')
+  const said = toasts.filter(t => t.includes('is out'))
+  expect(said).toEqual([
+    'tandem 10.0.0 is out, and this is 9.9.9. In a terminal: claude plugin marketplace update tandem, then claude plugin update tandem@tandem, then restart Claude.',
+  ])
+  const status = await $.command.run({ command: 'room', args: 'status', origin: TYPED, presentation: SCREEN })
+  expect(String(status.text)).toContain('update: tandem 10.0.0 is out.')
 })
 
 test('/room leave forgets the credentials, tells the room, and stops asking it', async ($, on) => {

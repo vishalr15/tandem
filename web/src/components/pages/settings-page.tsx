@@ -36,13 +36,18 @@ function RoomConnectionRow({ agent, room }: { agent: AgentView; room: RoomSummar
             {session && <span className={cn("size-1.5 shrink-0 rounded-full", session.online ? "bg-online" : "bg-muted-foreground/50")} />}
             <span className="truncate">
               {session
-                ? `${session.label} · ${session.online ? "connected now" : session.lastSeenAt ? `last seen ${ago(session.lastSeenAt)}` : "has not connected yet"}`
+                ? `${session.label}${session.version ? ` · ${session.version}` : ""} · ${session.online ? "connected now" : session.lastSeenAt ? `last seen ${ago(session.lastSeenAt)}` : "has not connected yet"}`
                 : idleAt
                   ? `Disconnected ${ago(idleAt)}, after a while with no activity`
                   : "No session connected"}
             </span>
           </span>
         </span>
+        {session?.update && !asking && (
+          <Button type="button" size="sm" onClick={() => dialogs({ kind: "updates" })}>
+            Update
+          </Button>
+        )}
         {!session ? (
           <Button
             type="button"

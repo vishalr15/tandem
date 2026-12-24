@@ -12,8 +12,8 @@
  * None of these requests uses the ticket up: only the bridge's own `join` does.
  */
 
-/** The bridge's files, as they sit in integrations/antigravity. */
-export const BRIDGE_FILES = ['bridge.mjs', 'join.mjs', 'shared.mjs', 'pretooluse-hook.mjs'] as const;
+/** The bridge's files, as they sit in integrations/antigravity. version.json says which version they are. */
+export const BRIDGE_FILES = ['bridge.mjs', 'join.mjs', 'shared.mjs', 'pretooluse-hook.mjs', 'version.json'] as const;
 
 export interface SetupTarget {
   /** The room server's address, such as https://room.example.com. */
@@ -60,7 +60,7 @@ What the command does:
   1. Installs Node.js 22 if this computer has no Node.js 22 or newer
      (with winget on Windows and Homebrew on macOS; on Linux it says what to install).
   2. Installs the Antigravity CLI (agy) with Google's own installer if it is missing.
-  3. Downloads the Tandem bridge (four small files) from ${t.room}.
+  3. Downloads the Tandem bridge (five small files) from ${t.room}.
   4. Connects this computer to "${t.roomName}" with the link. That saves the room's address,
      the agent's token for that room and the folder to work in, and adds that room's tools
      and an approval hook to Antigravity. Rooms connected earlier stay as they are.

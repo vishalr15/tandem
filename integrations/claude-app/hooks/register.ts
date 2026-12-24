@@ -25,6 +25,9 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
  * agent reads one with get_attachment, which saves a picture or a PDF in the session's
  * scratchpad for the Read tool to open.
  *
+ * The plugin tells the room its version with each request. When the room ships a newer
+ * one, the session says so once, with the commands that update it.
+ *
  * The room shows what the agent is doing: working on a message addressed to it, or busy
  * with other work in this session, and whether the session waits for its person. The
  * session says so when that changes, and again every while for as long as it lasts.
@@ -105,6 +108,22 @@ let lastHeardAt: number | undefined
 let lastProblem: string | undefined
 /** The connection this session had when the room ended it. */
 let ended: Pairing | undefined
+/** This plugin's version, from its manifest, and the newer one the room ships, once the room has said. */
+let ownVersion = ''
+let newerVersion = ''
+
+/** How a person updates the plugin: Claude gives a plugin no way to update itself. */
+const HOW_TO_UPDATE = 'In a terminal: claude plugin marketplace update tandem, then claude plugin update tandem@tandem, then restart Claude.'
+
+/** True when version `a` comes before version `b`, both three numbers with dots. */
+function isOlder(a: string, b: string): boolean {
+  const x = a.split('.').map(Number)
+  const y = b.split('.').map(Number)
+  for (let i = 0; i < 3; i++) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0)
+  }
+  return false
+}
 
 /** The room no longer accepts this session's credential, and never will again. */
 class ConnectionEnded extends Error {}
@@ -152,6 +171,7 @@ async function roomCall($: EngineInterface, to: Pairing, method: string, path: s
     timeoutMs,
     headers: {
       authorization: `Bearer ${to.token}`,
+      ...(ownVersion ? { 'x-tandem-program': `claude-plugin/${ownVersion}` } : {}),
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -383,6 +403,12 @@ async function poll($: EngineInterface): Promise<void> {
       await $.store.set(await storeKey($), to)
     }
     $.ui.status(statusOf(to))
+    // A newer plugin than this one is said once, when the room first tells of it.
+    const newest = String(events.latest?.['claude-plugin'] ?? '')
+    if (ownVersion && /^\d+\.\d+\.\d+$/.test(newest) && isOlder(ownVersion, newest) && newest !== newerVersion) {
+      newerVersion = newest
+      $.ui.toast(`tandem ${newest} is out, and this is ${ownVersion}. ${HOW_TO_UPDATE}`)
+    }
     const deliveries = (events.deliveries ?? []) as Delivery[]
     const fresh = deliveries.filter((d) => !handled.has(d.id))
     if (fresh.length) {
@@ -506,6 +532,7 @@ async function statusText($: EngineInterface, to: Pairing): Promise<string> {
   } catch {
     // The version line is left out when the manifest cannot be read.
   }
+  if (newerVersion) lines.push(`update: tandem ${newerVersion} is out. ${HOW_TO_UPDATE}`)
   return lines.join('\n')
 }
 
@@ -645,6 +672,12 @@ export const register: Register = on => {
     })
 
     pairing = await loadPairing($)
+    try {
+      const version = String(JSON.parse(String(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))).version ?? '')
+      ownVersion = /^\d+\.\d+\.\d+$/.test(version) ? version : ''
+    } catch {
+      // Without its manifest the plugin does not say its version, and the room takes it for an older one.
+    }
     // In a connected session the model should reach for these straight away; elsewhere they stay out of the way.
     const isDeferred = pairing === undefined
 

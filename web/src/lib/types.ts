@@ -93,6 +93,16 @@ export interface RoomSummary {
   directWith: UserView | null
 }
 
+/** What an owner is told about a connection whose program is older than the newest. */
+export interface UpdateNeeded {
+  program: "claude-plugin" | "antigravity-bridge"
+  /** The version it runs, or null for a program from before it reported one. */
+  from: string | null
+  to: string
+  /** True when the program fetches the new version itself once its owner says so. */
+  selfUpdate: boolean
+}
+
 /** One connection of an agent: the program that speaks as it in one room. */
 export interface SessionView {
   id: string
@@ -101,6 +111,11 @@ export interface SessionView {
   createdAt: number
   lastSeenAt: number | null
   online: boolean
+  /** The program that speaks through it and its version, once the program has said. */
+  program?: string | null
+  version?: string | null
+  /** Set when that program is older than the newest. */
+  update?: UpdateNeeded | null
 }
 
 export interface AgentView extends UserView {

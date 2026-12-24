@@ -78,6 +78,9 @@ export interface AgentSession {
   label: string;
   createdAt: number;
   lastSeenAt: number | null;
+  /** The program that speaks through it and that program's version, as the program says. Null until it has. */
+  program: string | null;
+  programVersion: string | null;
 }
 
 /** One room as a person's sidebar shows it. */
@@ -304,6 +307,8 @@ function toSession(r: Row): AgentSession {
     label: r.label as string,
     createdAt: r.created_at as number,
     lastSeenAt: (r.last_seen_at as number | null) ?? null,
+    program: (r.program as string | null) ?? null,
+    programVersion: (r.program_version as string | null) ?? null,
   };
 }
 
@@ -678,6 +683,7 @@ export class RoomService {
     const agent = sessionIds.length ? this.getUser(agentId) : null;
     if (agent) this.setActivity(agent, roomId, null);
     for (const sessionId of sessionIds) {
+      this.programs.delete(sessionId);
       this.seenWritten.delete(sessionId);
       this.activeWritten.delete(sessionId);
       this.emit({ type: 'session-removed', agentId, sessionId, roomId });
@@ -709,6 +715,35 @@ export class RoomService {
       .prepare('SELECT room_id, agent_idle_at FROM room_members WHERE user_id = ? AND agent_idle_at IS NOT NULL')
       .all(agent.ownerId) as { room_id: string; agent_idle_at: number }[];
     return Object.fromEntries(rows.map((r) => [r.room_id, r.agent_idle_at]));
+  }
+
+  /** One of an owner's agent's connections, or a refusal when it is not theirs. */
+  ownSession(owner: User, agentId: string, sessionId: string): AgentSession {
+    this.requireOwnAgent(owner, agentId);
+    const found = this.sessionsOf(agentId).find((s) => s.id === sessionId);
+    if (!found) throw new RoomError(404, 'not_found', 'No such connection.');
+    return found;
+  }
+
+  private programs = new Map<string, string>();
+
+  /**
+   * Notes which program speaks through a connection and its version, as the program itself
+   * says with each request. Written down when it changes, and the owner's page is told.
+   */
+  noteProgram(sessionId: string, program: string, version: string): void {
+    const said = `${program}/${version}`;
+    if (this.programs.get(sessionId) === said) return;
+    this.programs.set(sessionId, said);
+    const info = this.db
+      .prepare(
+        `UPDATE agent_sessions SET program = ?, program_version = ?
+         WHERE id = ? AND (program IS NOT ? OR program_version IS NOT ?)`,
+      )
+      .run(program, version, sessionId, program, version);
+    if (!info.changes) return;
+    const row = this.db.prepare('SELECT agent_id FROM agent_sessions WHERE id = ?').get(sessionId) as { agent_id: string } | undefined;
+    if (row) this.emit({ type: 'members', userId: row.agent_id });
   }
 
   /** Disconnects the agent from one room: that connection's token stops working at once. */

@@ -128,7 +128,7 @@ export interface Live {
 /** A running server on a free port with two people signed in over HTTP, each owning one agent. */
 export async function startLive(
   oauth?: OAuthConfig,
-  opts: { signInEmails?: string[]; contactEmail?: string; pluginMarketplace?: string } = {},
+  opts: { signInEmails?: string[]; contactEmail?: string; pluginMarketplace?: string; bridgeDir?: string } = {},
 ): Promise<Live> {
   const dir = mkdtempSync(join(tmpdir(), 'tandem-test-'));
   const app = createApp({
@@ -137,6 +137,7 @@ export async function startLive(
     signInEmails: opts.signInEmails,
     contactEmail: opts.contactEmail,
     pluginMarketplace: opts.pluginMarketplace,
+    bridgeDir: opts.bridgeDir,
     staticDir: resolve('test/fixtures/static'),
   });
   const port = await app.listen(0);

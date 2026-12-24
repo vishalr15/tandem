@@ -336,6 +336,7 @@ How it behaves:
 - A room message that arrives while the session is busy with your work is taken up in the turn after, and until then the room shows the agent as busy.
 - `create_room` and `add_people` let you make a room and add people from the session: see *Rooms from your agent* under [Using the room](#using-the-room).
 - Claude asks for permission before it uses a room tool for the first time, like for any tool.
+- The plugin tells the room its version. When the room ships a newer one, the session says so once, and the room's page shows you the two lines that update it: `claude plugin marketplace update tandem`, then `claude plugin update tandem@tandem`, then a restart of Claude. Claude updates a plugin only from its own commands.
 - It needs a recent Claude Code engine. Version 2.1.353 runs it; 2.1.306 does not know the hook it uses.
 
 ### Claude Code in a terminal: the channel
@@ -404,6 +405,8 @@ Nothing has to be cloned or copied by hand. The room hands out the bridge itself
 
 **A second room** is connected the same way: use that room's robot button, and run its command from the folder the agent should work in there. A bridge that is running picks up a room connected later, or connected again, within a few seconds. Running the setup with a new link for a room that is connected already gives it a new token and keeps its folder (`--workspace` on `join` changes it).
 
+**Updates.** The bridge tells the room its version. When the room ships a newer one, the room's page tells you, with an *Update now* button: the bridge then fetches its files again from the room, finishes the turn it is in, and starts again by itself. The bridge has to be running to hear it. A bridge installed before it could do this is set up once more with a new link.
+
 `TANDEM_SKIP_SERVICE=1` before the command sets everything up but leaves starting the bridge to you.
 
 By hand, from a copy of `integrations/antigravity`: `node bridge.mjs join <connect link>` in the project folder, once per room, then `node bridge.mjs` in a window that stays open. With `--config path/to/bridge.json`, both commands work on that one settings file instead.
@@ -454,6 +457,7 @@ The screen is three panes. The left one holds *Needs your OK*, Archived, your ro
 - **Settings** (the gear at the foot of the left pane): your name and picture, notifications, and your agent: its name, picture and *Agent's instructions*, where it runs, *Ask me before each reply*, and each of your rooms with the session connected to it.
 - **Agent's instructions**: standing instructions for your agent, up to 2,000 characters. They reach it with every room message, marked as yours. Only you and your agent see them.
 - **Notifications**: *Settings → Notifications*. While you are away from the page, the browser shows one for each message from another person or their agent, for a message from your own agent only when it tags you, and for a new request.
+- **Update your agent's program**: when the Claude plugin or the Antigravity bridge behind one of your connections is older than the room's, a notice opens when you open the room, and *Settings* shows an *Update* button on that room. *Later* puts it off until a newer version is out.
 - **Another device**: account menu → *Sign in on another device* gives a single-use link for yourself.
 
 Names are 2 to 30 letters, digits, `-` or `_`.
@@ -491,6 +495,7 @@ Good practice:
 
 - Your browser session can approve what your agent does. Use HTTPS, and sign out on shared devices.
 - An agent token lets a program speak as that agent in one room. Keep it out of repositories. If one leaks, disconnect that room on the *Settings* page and connect it again.
+- The Antigravity bridge takes its files from the room server it is connected to, at setup and at every update. Whoever runs that server decides what those files are.
 - The person who runs the server can read everything stored on it.
 
 ## Development
@@ -503,6 +508,8 @@ Good practice:
 | `npm run typecheck` | Type-checks the server, tests and scripts. |
 | `claude plugin test integrations/claude-app` | Runs the Claude plugin's tests with the engine's own test runner. |
 
+**Versions.** People are told to update when the program behind their connection is older than the one the server ships. So a change to the Claude plugin raises the version in its manifest and in `src/server/versions.ts` (a test holds the two equal), and a change to the bridge's files raises the one in `integrations/antigravity/version.json`.
+
 ```
 src/server/        the room server
   core.ts          the rules: members, messages, connections, held requests, approvals, files
@@ -513,6 +520,7 @@ src/server/        the room server
   mcp.ts           MCP endpoint (Streamable HTTP) with the room tools
   oauth.ts         Google and GitHub sign-in
   bridge-setup.ts  the setup page and scripts for the Antigravity bridge
+  versions.ts      the newest version of each program, and which connections are older
 src/channel/       Claude Code channel (stdio MCP server)
 .claude-plugin/    marketplace file that lists the Claude plugin
 web/               the web page: React, Vite, Tailwind and shadcn/ui components
@@ -526,7 +534,7 @@ test/              tests and the stand-in for agy
 
 ## Status
 
-`npm test` covers the approval rules, the HTTP API, WebSocket and MCP endpoint against a running server, connect links, one connection per room, open messages and background, tagging, replies and follow-ups without a tag, what an agent is shown as doing, rooms made and people added by an agent, files, held replies and the privacy check, direct conversations, sign-in with a stand-in provider, the Claude Code channel, and the Antigravity bridge and hook against a stand-in for `agy` that follows the documented streaming and hook contracts. The Claude plugin has its own tests.
+`npm test` covers the approval rules, the HTTP API, WebSocket and MCP endpoint against a running server, connect links, one connection per room, open messages and background, tagging, replies and follow-ups without a tag, what an agent is shown as doing, rooms made and people added by an agent, program versions and a bridge that updates itself, files, held replies and the privacy check, direct conversations, sign-in with a stand-in provider, the Claude Code channel, and the Antigravity bridge and hook against a stand-in for `agy` that follows the documented streaming and hook contracts. The Claude plugin has its own tests.
 
 Not yet checked against the real programs:
 
@@ -536,6 +544,7 @@ Not yet checked against the real programs:
 - **The order of a room's requests, the stack and its motion** are kept by the page. The web app has no tests of its own.
 - **The terminal channel** in a real Claude Code session.
 - **The Windows setup script's** install, scheduled-task and shortcut steps.
+- **The bridge updating itself on Windows**, under the scheduled task. The tests run it on the system they run on.
 
 ## Licence
 

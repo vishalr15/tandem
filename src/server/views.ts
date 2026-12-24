@@ -1,5 +1,6 @@
 import type { Activity, ActionResult, Approval, Delivery, FileRecord, Message, Room, RoomService, User } from './core.js';
 import { RoomError } from './core.js';
+import { updateNeeded, type Latest } from './versions.js';
 
 /** JSON shapes sent to browsers and agents. Built here so no row leaves the server unfiltered. */
 
@@ -26,8 +27,14 @@ export function userView(svc: RoomService, u: User) {
   };
 }
 
-/** An agent as its owner manages it. */
-export function agentViewForOwner(svc: RoomService, a: User, isOnline: (id: string) => boolean, isSessionOnline: (id: string) => boolean) {
+/** An agent as its owner manages it. `latest` is the newest version of each program that connects one. */
+export function agentViewForOwner(
+  svc: RoomService,
+  a: User,
+  isOnline: (id: string) => boolean,
+  isSessionOnline: (id: string) => boolean,
+  latest: Latest,
+) {
   return {
     ...userView(svc, a),
     description: a.description,
@@ -44,6 +51,11 @@ export function agentViewForOwner(svc: RoomService, a: User, isOnline: (id: stri
       createdAt: s.createdAt,
       lastSeenAt: s.lastSeenAt,
       online: isSessionOnline(s.id),
+      /** The program that speaks through it and its version, once the program has said. */
+      program: s.program,
+      version: s.programVersion,
+      /** Set when that program is older than the newest: what to update, from which version to which. */
+      update: updateNeeded(a, s, latest),
     })),
   };
 }

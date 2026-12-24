@@ -173,6 +173,9 @@ const ADDED_COLUMNS: [table: string, column: string, definition: string, fill?: 
   // People who were here before the welcome steps existed do not get them.
   ['users', 'onboarded_at', 'INTEGER', "UPDATE users SET onboarded_at = created_at WHERE kind = 'person'"],
   ['rooms', 'kind', "TEXT NOT NULL DEFAULT 'room'"],
+  // Which program speaks through a connection, and its version, as the program says.
+  ['agent_sessions', 'program', 'TEXT'],
+  ['agent_sessions', 'program_version', 'TEXT'],
   ['rooms', 'description', "TEXT NOT NULL DEFAULT ''"],
   ['room_members', 'last_read_id', 'INTEGER NOT NULL DEFAULT 0'],
   ['room_members', 'muted', 'INTEGER NOT NULL DEFAULT 0'],
