@@ -6,7 +6,7 @@ import { RoomError, type RoomService, type User } from './core.js';
 import { cleanName, detectType, FILE_LIMITS, type FileStore } from './files.js';
 import { handleMcpRequest, runAgentTool } from './mcp.js';
 import { isProviderName, type OAuth } from './oauth.js';
-import { AGENT_RULES, agentViewForOwner, approvalViewForAgent, approvalViewForOwner, deliveryView, fileView, messageViewForPerson, pictureOf, resolveRoomForAgent, roomSummary, userView } from './views.js';
+import { activityView, AGENT_RULES, agentViewForOwner, approvalViewForAgent, approvalViewForOwner, deliveryView, fileView, messageViewForPerson, pictureOf, resolveRoomForAgent, roomSummary, userView } from './views.js';
 import type { Hub } from './ws.js';
 
 export const SESSION_COOKIE = 'ar_session';
@@ -456,6 +456,8 @@ export function createRequestHandler(deps: HttpDeps) {
           room: roomSummary(svc, me, room),
           members: svc.membersOf(roomId).map((u) => ({ ...userView(svc, u), online: isOnlineIn(u, roomId), client: u.client })),
           typing: svc.typingIn(roomId),
+          /** What each agent is doing here now, by agent id. */
+          activity: Object.fromEntries(Object.entries(svc.activityIn(roomId)).map(([id, a]) => [id, activityView(svc, a)])),
         });
       },
     ],
@@ -764,7 +766,9 @@ export function createRequestHandler(deps: HttpDeps) {
         }
         if (deliveries.length || notices.length) svc.markActive(sessionId);
         for (const d of deliveries) {
-          if (d.addressed) svc.setTyping(agent, svc.getMessage(d.messageId)!.roomId, true);
+          if (d.addressed) {
+            svc.setActivity(agent, svc.getMessage(d.messageId)!.roomId, { kind: 'message', messageId: d.messageId, waiting: false });
+          }
         }
         const room = agent.roomScope ? svc.getRoom(agent.roomScope) : null;
         sendJson(c.res, 200, {
@@ -781,7 +785,9 @@ export function createRequestHandler(deps: HttpDeps) {
       /^\/api\/agent\/tools\/(\w+)$/,
       async (c) => {
         const agent = requireAgent(c);
-        sendJson(c.res, 200, { result: await runAgentTool(svc, agent, c.params[0]!, c.body, deps.files) });
+        sendJson(c.res, 200, {
+          result: await runAgentTool(svc, agent, c.params[0]!, c.body, deps.files, { baseUrl: baseUrl(c.req) }),
+        });
       },
     ],
     [
@@ -808,6 +814,26 @@ export function createRequestHandler(deps: HttpDeps) {
         const agent = requireAgent(c);
         const room = resolveRoomForAgent(svc, agent, str(c.body.room) || null);
         svc.setTyping(agent, room.id, c.body.typing !== false);
+        sendJson(c.res, 200, { ok: true });
+      },
+    ],
+    [
+      // An agent's program says what the agent is doing: working on a message of the room,
+      // busy with other work on its owner's computer, or nothing. It says so again while that lasts.
+      'POST',
+      /^\/api\/agent\/activity$/,
+      (c) => {
+        const agent = requireAgent(c);
+        const room = resolveRoomForAgent(svc, agent, str(c.body.room) || null);
+        const state = str(c.body.state);
+        if (state !== 'busy' && state !== 'idle') throw new RoomError(400, 'bad_state', 'The state is "busy" or "idle".');
+        const waiting = c.body.waiting === true;
+        const messageId = typeof c.body.message_id === 'number' ? c.body.message_id : 0;
+        svc.setActivity(
+          agent,
+          room.id,
+          state === 'idle' ? null : messageId ? { kind: 'message', messageId, waiting } : { kind: 'busy', waiting },
+        );
         sendJson(c.res, 200, { ok: true });
       },
     ],
@@ -858,7 +884,7 @@ export function createRequestHandler(deps: HttpDeps) {
     ],
 
     // ---- MCP over Streamable HTTP
-    ['POST', /^\/mcp$/, (c) => handleMcpRequest(svc, requireAgent(c), c.req, c.res, c.body, deps.files)],
+    ['POST', /^\/mcp$/, (c) => handleMcpRequest(svc, requireAgent(c), c.req, c.res, c.body, deps.files, { baseUrl: baseUrl(c.req) })],
   ];
 
   async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {

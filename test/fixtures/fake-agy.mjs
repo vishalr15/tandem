@@ -71,7 +71,9 @@ async function answer(prompt) {
   const body = /<<<room-message (\w+)>>>\n([\s\S]*?)\n<<<end-room-message \1>>>/.exec(prompt)?.[2];
   if (body === undefined) return `NOTE ${prompt.split('\n').slice(1, 3).join(' | ')}`;
 
-  if (/^Addressed to you: no\./m.test(prompt) && !body.includes('?')) return 'NO_REPLY';
+  // A message without a tag is answered only when it asks something, whether its writer wrote it
+  // to nobody in particular or it follows this agent's last message to them.
+  if (/^Addressed to you: (?:no|not by a tag)\./m.test(prompt) && !body.includes('?')) return 'NO_REPLY';
   const command = /run: (.+)/.exec(body)?.[1];
   if (!command) return `ECHO authority=${authority}${instructions ? ` instructions=${instructions}` : ''} text=${body}`;
 

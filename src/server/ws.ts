@@ -2,7 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Delivery, RoomService, ServerEvent, User } from './core.js';
-import { approvalViewForAgent, approvalViewForOwner, deliveryView, messageViewForPerson, userView } from './views.js';
+import { activityView, approvalViewForAgent, approvalViewForOwner, deliveryView, messageViewForPerson, userView } from './views.js';
 
 interface Conn {
   ws: WebSocket;
@@ -174,7 +174,7 @@ export class Hub {
       this.send(c, payload);
       if (c.sessionId) this.svc.markActive(c.sessionId);
     }
-    if (d.addressed) this.svc.setTyping(agent, roomId, true);
+    if (d.addressed) this.svc.setActivity(agent, roomId, { kind: 'message', messageId: d.messageId, waiting: false });
     return true;
   }
 
@@ -202,6 +202,9 @@ export class Hub {
   /** Tells the people in a room that an agent's connection to it came or went. */
   private announceAgent(agentId: string, roomId: string, sessionId: string, online: boolean): void {
     this.sendToPeopleIn(roomId, { type: 'presence', userId: agentId, online, roomId, sessionId });
+    // A program that is gone is not working on anything: what it said it was doing comes down with it.
+    const agent = online ? null : this.svc.getUser(agentId);
+    if (agent) this.svc.setActivity(agent, roomId, null);
   }
 
   private announcePresence(user: User, online: boolean): void {
@@ -260,6 +263,14 @@ export class Hub {
       }
       case 'typing':
         this.sendToPeopleIn(e.roomId, { type: 'typing', roomId: e.roomId, agentId: e.agentId, typing: e.typing });
+        break;
+      case 'activity':
+        this.sendToPeopleIn(e.roomId, {
+          type: 'activity',
+          roomId: e.roomId,
+          agentId: e.agentId,
+          activity: e.activity ? activityView(this.svc, e.activity) : null,
+        });
         break;
       case 'members':
         for (const c of this.conns) if (c.user?.kind === 'person') this.send(c, { type: 'members' });

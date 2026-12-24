@@ -2,9 +2,10 @@ import * as React from "react"
 import { ArrowDown } from "lucide-react"
 import { cn } from "cn"
 
+import { computerOf } from "@/lib/format"
 import { identityKey } from "@/lib/identity"
 import { store, useRoom } from "@/lib/store"
-import type { Member } from "@/lib/types"
+import type { ActivityView, Member } from "@/lib/types"
 import { MemberAvatar } from "@/components/room/member-avatar"
 import { MessageBubble } from "@/components/room/message-bubble"
 import { Button } from "@/components/ui/button"
@@ -13,8 +14,22 @@ const NEAR_BOTTOM_PX = 80
 /** Messages from one sender this close together are shown as one group. */
 const GROUP_WITHIN_MS = 5 * 60 * 1000
 
-/** An agent at work on a reply: its avatar and three dots, on its owner's side. */
-function TypingRow({ agent, right }: { agent: Member; right: boolean }) {
+/**
+ * An agent at work on one of the room's messages, on its owner's side: its avatar, whose
+ * message it is and how that starts, then three dots, or that it waits for its owner.
+ */
+function WorkingRow({
+  agent,
+  work,
+  right,
+  readerName,
+}: {
+  agent: Member
+  work: Extract<ActivityView, { kind: "message" }>
+  right: boolean
+  readerName?: string
+}) {
+  const doing = !work.from ? "is replying" : `is working on ${work.from === readerName ? "your" : `${work.from}'s`} message`
   return (
     <div
       className={cn(
@@ -34,19 +49,45 @@ function TypingRow({ agent, right }: { agent: Member; right: boolean }) {
           <span className="text-[13px] font-semibold text-foreground">
             {agent.name}
           </span>{" "}
-          is replying
+          {doing}
         </span>
-        <div
-          className="flex h-6 items-center gap-1"
-          role="img"
-          aria-label={`${agent.name} is replying`}
-        >
-          <span className="typing-dot" />
-          <span className="typing-dot [animation-delay:0.15s]" />
-          <span className="typing-dot [animation-delay:0.3s]" />
-        </div>
+        {work.from && work.text && (
+          <span className="line-clamp-1 max-w-[min(28rem,70vw)] type-label font-normal text-muted-foreground">
+            “{work.text}”
+          </span>
+        )}
+        {work.waiting ? (
+          <span className="flex h-6 items-center type-label font-normal text-muted-foreground">
+            Waiting for {right ? "you" : agent.ownerName} on {computerOf(agent.ownerName, right)}
+          </span>
+        ) : (
+          <div
+            className="flex h-6 items-center gap-1"
+            role="img"
+            aria-label={`${agent.name} ${doing}`}
+          >
+            <span className="typing-dot" />
+            <span className="typing-dot [animation-delay:0.15s]" />
+            <span className="typing-dot [animation-delay:0.3s]" />
+          </div>
+        )}
       </div>
     </div>
+  )
+}
+
+/** One line for an agent that is busy with other work on its owner's computer, so the room knows why it is quiet. */
+function BusyLine({ agent, waiting, right }: { agent: Member; waiting: boolean; right: boolean }) {
+  return (
+    <p
+      className={cn("mt-3 type-label font-normal text-muted-foreground", right && "self-end text-right")}
+      aria-live="polite"
+    >
+      <span className="font-medium text-foreground">{agent.name}</span>{" "}
+      {waiting
+        ? `waits for ${right ? "you" : agent.ownerName} on ${computerOf(agent.ownerName, right)}`
+        : `is busy with other work on ${computerOf(agent.ownerName, right)}`}
+    </p>
   )
 }
 
@@ -61,7 +102,7 @@ export function MessageList({ bottomSpace }: { bottomSpace: number }) {
     hasOlder,
     arrivals,
     lastArrivalMine,
-    typing,
+    activity,
     roomId,
     me,
   } = useRoom()
@@ -81,9 +122,23 @@ export function MessageList({ bottomSpace }: { bottomSpace: number }) {
     () => new Map(members.map((m) => [m.id, m])),
     [members]
   )
-  const typingAgents = typing
-    .map((id) => byId.get(id))
-    .filter((m): m is Member => !!m)
+  const atWork = Object.entries(activity).flatMap(([id, work]) => {
+    const agent = byId.get(id)
+    return agent ? [{ agent, work }] : []
+  })
+  /**
+   * For each agent, the newest message it was handed and has not spoken after: the one that
+   * says so when other work keeps the agent from it.
+   */
+  const heldUp = React.useMemo(() => {
+    const spoke = new Map<string, number>()
+    const handed = new Map<string, number>()
+    for (const m of messages) {
+      if (m.sender) spoke.set(m.sender.id, m.id)
+      for (const r of m.relays) if (r.addressed && (r.status === "ready" || r.status === "delivered")) handed.set(r.agentId, m.id)
+    }
+    return new Map([...handed].filter(([agentId, id]) => id > (spoke.get(agentId) ?? 0)))
+  }, [messages])
 
   /** Marks the room read while the newest message is in view and the window has focus. */
   const markRead = React.useCallback(() => {
@@ -209,6 +264,9 @@ export function MessageList({ bottomSpace }: { bottomSpace: number }) {
                 continues={continues}
                 first={i === 0}
                 sender={m.sender ? byId.get(m.sender.id) : undefined}
+                activity={activity}
+                heldUp={heldUp}
+                readerName={me?.name}
                 mine={!!m.sender && m.sender.id === me?.id}
                 right={
                   !!m.sender &&
@@ -218,13 +276,13 @@ export function MessageList({ bottomSpace }: { bottomSpace: number }) {
               />
             )
           })}
-          {typingAgents.map((agent) => (
-            <TypingRow
-              key={agent.id}
-              agent={agent}
-              right={agent.ownerId === me?.id}
-            />
-          ))}
+          {atWork.map(({ agent, work }) =>
+            work.kind === "message" ? (
+              <WorkingRow key={agent.id} agent={agent} work={work} right={agent.ownerId === me?.id} readerName={me?.name} />
+            ) : (
+              <BusyLine key={agent.id} agent={agent} waiting={work.waiting} right={agent.ownerId === me?.id} />
+            )
+          )}
           <div
             aria-hidden
             className="shrink-0"

@@ -346,6 +346,72 @@ body {
 }
 
 /*
+ * A stack of request cards. The one in front is opaque, so the cards behind show only as
+ * their edges: each is the front card's size, a step down and to the right of the one before.
+ */
+.deck-front {
+    position: relative;
+    border-radius: 12px;
+    background: var(--surface-raised);
+    box-shadow: 1px 2px 6px -2px rgb(0 0 0 / 0.35);
+    animation: deck-forward 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.deck-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-radius: 12px;
+    background: var(--surface-raised);
+    box-shadow: 0 0 0 1px var(--input);
+    transition:
+        transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+        opacity 200ms ease-out,
+        right 280ms ease-out,
+        bottom 280ms ease-out;
+}
+/* The card at the bottom of the stack carries the stack's shadow. */
+.deck-layer-last {
+    box-shadow:
+        0 0 0 1px var(--input),
+        4px 10px 22px -10px rgb(0 0 0 / 0.6);
+}
+/* An answered card lifts off the stack and is gone. */
+.deck-leave {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    border-radius: 12px;
+    background: var(--surface-raised);
+    pointer-events: none;
+    animation: deck-leave 280ms cubic-bezier(0.4, 0, 0.8, 0.4) both;
+}
+/* The next card comes forward from where its edge showed. */
+@keyframes deck-forward {
+    from {
+        transform: translate(5px, 5px);
+    }
+    to {
+        transform: none;
+    }
+}
+@keyframes deck-leave {
+    to {
+        transform: translate(-8px, -20px) rotate(-1.5deg);
+        opacity: 0;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .deck-front,
+    .deck-leave {
+        animation-duration: 1ms;
+    }
+    .deck-layer {
+        transition: none;
+    }
+}
+
+/*
  * Message text written in Markdown. A person's is Inter at 15px; an agent's (.message-md.reading)
  * is Source Serif 4 at 16px, with headings that step down from 20px.
  */
@@ -427,6 +493,17 @@ body {
     padding: 0.05rem 0.3rem;
     border-radius: 6px;
     background: var(--chip);
+}
+.message-md code.copyable {
+    cursor: pointer;
+}
+.message-md code.copyable:hover,
+.message-md code.copyable:focus-visible {
+    box-shadow: 0 0 0 1px var(--input);
+    outline: none;
+}
+.message-md code.copyable.copied {
+    box-shadow: 0 0 0 1px var(--online);
 }
 .message-md .code-block {
     border-radius: 12px;

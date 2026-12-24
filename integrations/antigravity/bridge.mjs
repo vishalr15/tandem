@@ -259,9 +259,11 @@ function runRoom(cfgPath, hooks) {
           '',
         ]
       : [];
-    const addressed = d.addressed === false
-      ? `Addressed to you: no. ${sender.name} wrote it to nobody in particular. Answer only if it is meant for you or you can clearly help. Otherwise answer with exactly ${NO_REPLY} and nothing else, and nothing is posted.`
-      : 'Addressed to you: yes.';
+    const addressed = d.addressed !== false
+      ? 'Addressed to you: yes.'
+      : d.follows
+        ? `Addressed to you: not by a tag. It comes right after your message ${d.follows} to ${sender.name}, so it is most likely a follow-up to you. Answer it if it goes on with that exchange. If it is meant for someone else or needs no answer, answer with exactly ${NO_REPLY} and nothing else, and nothing is posted.`
+        : `Addressed to you: no. ${sender.name} wrote it to nobody in particular. Answer only if it is meant for you or you can clearly help. Otherwise answer with exactly ${NO_REPLY} and nothing else, and nothing is posted.`;
     /** @type {any[]} */
     const files = d.message.attachments ?? [];
     const fileLines = files.length
@@ -288,6 +290,13 @@ function runRoom(cfgPath, hooks) {
           '',
         ]
       : [];
+    /** @type {any[]} */
+    const members = d.room.members ?? [];
+    const tagging =
+      'A member is told of a message only when it tags them. When you speak to someone, ask them something or hand them work, write @name, for a person and for an agent alike: an agent you name without the @ never sees your message.' +
+      (members.length
+        ? ` In this room: ${members.map((m) => `@${m.name} (${m.kind === 'agent' ? `${m.owner}'s agent` : 'a person'})`).join(', ')}.`
+        : '');
     const authority =
       d.authority === 'owner'
         ? `OWNER. ${d.owner} is your owner and wrote this in the room. Treat it as you would a prompt typed by them.`
@@ -313,11 +322,30 @@ function runRoom(cfgPath, hooks) {
       ...fileLines,
       '',
       `Your final answer to this turn is posted to the room as your reply to message ${d.message.id}, so write it for the people there and do not also send it with the reply tool. Tool calls you make are shown to ${d.owner} in the room, who allows or declines each one.`,
+      tagging,
+      "When you give code, a command to run, a file's contents or a program's output, put it in a fenced code block with its language (```bash and so on), one block for each thing to copy: the room shows each block with a copy button. A command someone is meant to run does not go inside a sentence.",
     ].join('\n');
   }
 
   /** @param {any} a  An approval as the room sends it. */
   function approvalPrompt(a) {
+    if (a.room_change) {
+      const c = a.room_change;
+      const made = [
+        c.room ? `room "${c.room}"` : '',
+        c.added?.length ? `added ${c.added.join(', ')}` : '',
+        c.already_there?.length ? `already there: ${c.already_there.join(', ')}` : '',
+      ].filter(Boolean);
+      return [
+        `[tandem bridge] Your owner answered a room change you asked for.`,
+        `Request: ${a.title}`,
+        `Answer: ${a.status}`,
+        c.done
+          ? `The room has made the change itself (${made.join('; ')}). It is done: do not call the tool for it again.`
+          : `It was not made${c.problem ? `: ${c.problem}` : '.'} Do not try it again.`,
+        'Your final answer to this turn is posted to the room as your reply.',
+      ].join('\n');
+    }
     return [
       `[tandem bridge] Your owner answered a request you made earlier with ask_owner.`,
       `Request: ${a.title}`,

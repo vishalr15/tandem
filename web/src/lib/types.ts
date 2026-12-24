@@ -47,6 +47,8 @@ export interface Relay {
   addressed: boolean
   /** True when the agent's owner clicked Allow before it was handed over. */
   approved: boolean
+  /** Handed over without a tag, as a likely follow-up to that agent's last message to the writer. */
+  followUp?: boolean
 }
 
 /** The message a reply answers, as the reply shows it above itself. */
@@ -132,6 +134,14 @@ export interface ApprovalView {
   decidedAt: number | null
 }
 
+/**
+ * What an agent is doing in a room: working on one of the room's messages, or busy with other
+ * work on its owner's computer. `waiting` is true while its program waits for its owner there.
+ */
+export type ActivityView =
+  | { kind: "message"; waiting: boolean; messageId: number | null; from: string | null; text: string }
+  | { kind: "busy"; waiting: boolean }
+
 export interface Identity {
   provider: string
   label: string
@@ -153,7 +163,8 @@ export interface MeResponse {
 export interface RoomResponse {
   room: RoomSummary
   members: Member[]
-  typing: string[]
+  /** What each agent is doing in the room now, by agent id. */
+  activity?: Record<string, ActivityView>
 }
 
 export interface InvitePeek {
@@ -170,4 +181,5 @@ export type ServerEvent =
   | { type: "presence"; userId: string; online: boolean; roomId?: string; sessionId?: string }
   | { type: "members" }
   | { type: "typing"; roomId: string; agentId: string; typing: boolean }
+  | { type: "activity"; roomId: string; agentId: string; activity: ActivityView | null }
   | { type: "pong" }

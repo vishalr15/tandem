@@ -174,7 +174,7 @@ test('MCP endpoint: tools act as the calling agent and follow the same rules', a
   const agy = await mcpClient(live.tokens.agy);
 
   const names = (await claude.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['ask_owner', 'get_attachment', 'pending_approvals', 'read_history', 'reply', 'whoami']);
+  assert.deepEqual(names, ['add_people', 'ask_owner', 'create_room', 'get_attachment', 'pending_approvals', 'read_history', 'reply', 'whoami']);
 
   const me = (await tool(claude, 'whoami')).json;
   assert.equal(me.you, 'tara-claude');

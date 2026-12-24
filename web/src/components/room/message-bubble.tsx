@@ -12,10 +12,10 @@ import {
 } from "lucide-react"
 import { cn } from "cn"
 
-import { timeOf } from "@/lib/format"
+import { computerOf, timeOf } from "@/lib/format"
 import { identityKey } from "@/lib/identity"
 import { store } from "@/lib/store"
-import type { Member, MessageView, Relay, ReplyPreview } from "@/lib/types"
+import type { ActivityView, Member, MessageView, Relay, ReplyPreview } from "@/lib/types"
 import { Attachments } from "@/components/room/attachments"
 import { MessageMarkdown } from "@/components/room/markdown"
 import { MemberAvatar } from "@/components/room/member-avatar"
@@ -53,18 +53,33 @@ function Quote({ quote }: { quote: ReplyPreview }) {
   )
 }
 
-/** Where the hand-over of a message to an agent stands. */
-function RelayLine({ relay }: { relay: Relay }) {
+/**
+ * Where the hand-over of a message to an agent stands, and what the agent is doing about it:
+ * working on it, or busy with other work on its owner's computer. `isReaders` is true for the
+ * reader's own agent.
+ */
+function RelayLine({ relay, work, isReaders }: { relay: Relay; work?: ActivityView; isReaders: boolean }) {
   const allowed = relay.approved ? `${relay.ownerName} allowed it · ` : ""
-  const text = {
+  const where = computerOf(relay.ownerName, isReaders)
+  const whom = isReaders ? "you" : relay.ownerName
+  // A follow-up has no tag: its agent got it because it had just spoken to the writer.
+  const how = relay.followUp ? " as a follow-up" : ""
+  const stands = {
     held: `Waiting for ${relay.ownerName} to allow this for ${relay.agentName}`,
-    ready: `${allowed}queued for ${relay.agentName}`,
-    delivered: `${allowed}${relay.agentName} received it`,
+    ready: `${allowed}queued for ${relay.agentName}${how}`,
+    delivered: `${allowed}${relay.agentName} received it${how}`,
     declined: `${relay.ownerName} declined this for ${relay.agentName}`,
     expired: `${relay.ownerName} did not answer in time for ${relay.agentName}`,
   }[relay.status]
-  const Icon =
-    relay.status === "delivered"
+  const text =
+    work?.kind === "message"
+      ? `${allowed}${relay.agentName} is working on this${work.waiting ? `, and waits for ${whom} on ${where}` : ""}`
+      : work?.kind === "busy"
+        ? `${stands} · ${work.waiting ? `it waits for ${whom} on ${where}` : `it is busy with other work on ${where}`}`
+        : stands
+  const Icon = work
+    ? Hourglass
+    : relay.status === "delivered"
       ? Check
       : relay.status === "declined" || relay.status === "expired"
         ? X
@@ -110,10 +125,19 @@ export function MessageBubble({
   continues = false,
   first = false,
   sender,
+  activity,
+  heldUp,
+  readerName,
   mine = false,
   right = false,
 }: {
   message: MessageView
+  /** What each agent is doing in the room, by agent id. */
+  activity?: Record<string, ActivityView>
+  /** For each agent, the newest message it was handed and has not spoken after. */
+  heldUp?: Map<string, number>
+  /** The signed-in person's name. */
+  readerName?: string
   /** Lower-cased names of the room's members. */
   names: Set<string>
   /** True when the message before it is from the same sender, moments earlier. */
@@ -144,7 +168,16 @@ export function MessageBubble({
   if (!from) return <SystemLine text={message.text} />
   const agent = from.kind === "agent"
   const avatarUrl = sender?.avatarUrl ?? from.avatarUrl ?? null
-  const relays = message.relays.filter((r) => r.addressed)
+  // What the writer's own agent is handed without a tag is not said: it may well stay quiet.
+  const relays = message.relays.filter((r) => r.addressed || r.followUp)
+  /** What an agent this message was handed to is doing about it, when the room knows. */
+  const workOf = (relay: Relay): ActivityView | undefined => {
+    const work = activity?.[relay.agentId]
+    if (!work || (relay.status !== "ready" && relay.status !== "delivered")) return undefined
+    if (work.kind === "message") return work.messageId === message.id ? work : undefined
+    // Other work keeps the agent from the newest message it was handed: that one says so.
+    return heldUp?.get(relay.agentId) === message.id ? work : undefined
+  }
   const hasText = message.text.trim().length > 0
   const run = continues && !message.replyTo
   const tapped = (e: React.MouseEvent) => {
@@ -224,7 +257,12 @@ export function MessageBubble({
         )}
         {mine && <span aria-hidden className="type-label font-normal text-muted-foreground">{stamp}</span>}
         {relays.map((relay) => (
-          <RelayLine key={relay.agentId} relay={relay} />
+          <RelayLine
+            key={relay.agentId}
+            relay={relay}
+            work={workOf(relay)}
+            isReaders={!!readerName && relay.ownerName === readerName}
+          />
         ))}
         {acting && (
           <div className="flex gap-1.5 md:hidden">

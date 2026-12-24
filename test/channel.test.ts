@@ -71,6 +71,7 @@ test("the owner's message is pushed into the session with server-set attributes"
     kind: 'message',
     authority: 'owner',
     addressed: 'yes',
+    follows: 'none',
     sender: 'Tara',
     sender_kind: 'person',
     room: 'Workshop',
@@ -123,7 +124,7 @@ test('room text cannot close the channel tag or open one of its own', async () =
 
 test("the room's tools are offered to the session and act as the owner's agent", async () => {
   const names = (await session.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['ask_owner', 'get_attachment', 'pending_approvals', 'read_history', 'reply', 'whoami']);
+  assert.deepEqual(names, ['add_people', 'ask_owner', 'create_room', 'get_attachment', 'pending_approvals', 'read_history', 'reply', 'whoami']);
 
   const reply = (await session.callTool({ name: 'reply', arguments: { room: 'Workshop', text: 'The renderer now uses foveation.' } })) as any;
   assert.equal(JSON.parse(reply.content[0].text).sent, true);

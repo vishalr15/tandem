@@ -1,8 +1,10 @@
 import * as React from "react"
 import { Check, Copy } from "lucide-react"
+import { cn } from "cn"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 
+import { copyText } from "@/lib/clipboard"
 import { languageLabel } from "@/components/room/code-snippet"
 
 /** The few parts of a Markdown tree this file walks. */
@@ -66,6 +68,41 @@ interface HastNode {
 const textOf = (node: HastNode): string =>
   node.type === "text" ? (node.value ?? "") : (node.children ?? []).map(textOf).join("")
 
+/** True inside a fenced code block, whose own bar copies it. */
+const InCodeBlock = React.createContext(false)
+
+/** Code written inside a sentence: a click copies it, as the copy button does for a block. */
+function InlineCode({ className, children }: { className?: string; children?: React.ReactNode }) {
+  const isInBlock = React.useContext(InCodeBlock)
+  const [copied, setCopied] = React.useState(false)
+  if (isInBlock) return <code className={className}>{children}</code>
+  const copy = (e: React.SyntheticEvent) => {
+    // The click is for the code alone, not for the message around it.
+    e.stopPropagation()
+    void copyText(React.Children.toArray(children).join("")).then((isCopied) => {
+      if (!isCopied) return
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
+  return (
+    <code
+      role="button"
+      tabIndex={0}
+      className={cn("copyable", copied && "copied")}
+      title={copied ? "Copied" : "Copy"}
+      onClick={copy}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== " ") return
+        e.preventDefault()
+        copy(e)
+      }}
+    >
+      {children}
+    </code>
+  )
+}
+
 /** A fenced code block: its language and a copy button above the code. */
 function CodeBlock({ node, children }: { node?: unknown; children?: React.ReactNode }) {
   const [copied, setCopied] = React.useState(false)
@@ -74,7 +111,8 @@ function CodeBlock({ node, children }: { node?: unknown; children?: React.ReactN
   const language = classes.find((c) => c.startsWith("language-"))?.slice("language-".length) ?? ""
   const text = code ? textOf(code).replace(/\n$/, "") : ""
   const copy = () => {
-    void navigator.clipboard?.writeText(text).then(() => {
+    void copyText(text).then((isCopied) => {
+      if (!isCopied) return
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     })
@@ -87,13 +125,16 @@ function CodeBlock({ node, children }: { node?: unknown; children?: React.ReactN
           {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
         </button>
       </div>
-      <pre>{children}</pre>
+      <pre>
+        <InCodeBlock.Provider value={true}>{children}</InCodeBlock.Provider>
+      </pre>
     </div>
   )
 }
 
 const components: Components = {
   pre: ({ node, children }) => <CodeBlock node={node}>{children}</CodeBlock>,
+  code: ({ className, children }) => <InlineCode className={className}>{children}</InlineCode>,
   a: ({ href, children }) =>
     href ? (
       <a href={href} target="_blank" rel="noopener noreferrer">

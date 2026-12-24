@@ -1,18 +1,41 @@
 import { AtSign, Bot, X } from "lucide-react"
 import { cn } from "cn"
 
-import { CLIENT_LABELS, connectionIn, hoursText } from "@/lib/format"
+import { answersIn, CLIENT_LABELS, computerOf, connectionIn, hoursText } from "@/lib/format"
 import { identityKey } from "@/lib/identity"
 import { store, useRoom } from "@/lib/store"
-import type { Member } from "@/lib/types"
+import type { ActivityView, Member } from "@/lib/types"
 import { useDialogs } from "@/components/dialogs/dialog-host"
 import { RequestList } from "@/components/room/approval-stack"
 import { MemberAvatar } from "@/components/room/member-avatar"
 import { Button } from "@/components/ui/button"
 
-/** One member: avatar, name and a second line; an agent also shows whether it is connected. */
-function MemberRow({ member, meId, child = false, first = false }: { member: Member; meId?: string; child?: boolean; first?: boolean }) {
+/** What an agent is doing: one word for its row, and the whole of it for whoever points at the word. */
+function doing(work: ActivityView, member: Member, isReaders: boolean): { word: string; whole: string } {
+  const where = computerOf(member.ownerName, isReaders)
+  const task = work.kind === "message" ? "working on a message in this room" : `busy with other work on ${where}`
+  if (work.waiting) return { word: "waiting", whole: `${task}, and waits for ${isReaders ? "you" : member.ownerName} on ${where}` }
+  return { word: work.kind === "message" ? "working" : "busy", whole: task }
+}
+
+/** One member: avatar, name and a second line; an agent also shows what it is doing and whether it is connected. */
+function MemberRow({
+  member,
+  meId,
+  work,
+  child = false,
+  first = false,
+}: {
+  member: Member
+  meId?: string
+  /** What the agent is doing in the room now, when the room knows. */
+  work?: ActivityView
+  child?: boolean
+  first?: boolean
+}) {
   const agent = member.kind === "agent"
+  const isReaders = member.ownerId === meId
+  const state = agent && work && member.online ? doing(work, member, isReaders) : null
   const second = agent
     ? (member.client && CLIENT_LABELS[member.client]) || "Agent"
     : member.id === meId
@@ -53,9 +76,19 @@ function MemberRow({ member, meId, child = false, first = false }: { member: Mem
         </button>
       )}
       {agent && (
-        <span className="flex shrink-0 items-center gap-1.5 type-label font-normal text-muted-foreground">
-          <span className={cn("size-[7px] rounded-full", member.online ? "bg-online" : "bg-muted-foreground/60")} aria-hidden />
-          {member.online ? "online" : "offline"}
+        <span
+          className="flex shrink-0 items-center gap-1.5 type-label font-normal text-muted-foreground"
+          title={state ? `${member.name} is ${state.whole}` : undefined}
+        >
+          <span
+            className={cn(
+              "size-[7px] rounded-full",
+              // Clay is for what waits on the reader: their own agent, stopped at their computer.
+              !member.online ? "bg-muted-foreground/60" : state?.word === "waiting" && isReaders ? "bg-request" : "bg-online"
+            )}
+            aria-hidden
+          />
+          {state ? state.word : member.online ? "online" : "offline"}
         </span>
       )}
     </li>
@@ -64,7 +97,7 @@ function MemberRow({ member, meId, child = false, first = false }: { member: Mem
 
 /** The room's people, the reader first, each with their agents nested under them. */
 function MemberTree() {
-  const { members, me } = useRoom()
+  const { members, me, activity } = useRoom()
   const people = members
     .filter((m) => m.kind === "person")
     .sort((a, b) => Number(b.id === me?.id) - Number(a.id === me?.id) || a.name.localeCompare(b.name))
@@ -74,10 +107,10 @@ function MemberTree() {
     <ul className="flex flex-col">
       {people.map((p) => [
         <MemberRow key={p.id} member={p} meId={me?.id} />,
-        ...agentsOf(p.id).map((a, i) => <MemberRow key={a.id} member={a} meId={me?.id} child first={i === 0} />),
+        ...agentsOf(p.id).map((a, i) => <MemberRow key={a.id} member={a} meId={me?.id} work={activity[a.id]} child first={i === 0} />),
       ])}
       {orphans.map((a) => (
-        <MemberRow key={a.id} member={a} meId={me?.id} />
+        <MemberRow key={a.id} member={a} meId={me?.id} work={activity[a.id]} />
       ))}
     </ul>
   )
@@ -93,8 +126,11 @@ export function RoomPanel({ onClose }: { onClose?: () => void }) {
   if (!room) return null
   const agentCount = members.filter((m) => m.kind === "agent").length
   const direct = room.kind === "direct"
-  const notConnected = !mine.some((a) => connectionIn(a, room.id))
+  // The card stays for as long as no program of the reader's agent is answering here.
+  const absent = !mine.some((a) => answersIn(a, room.id))
   const idled = mine.find((a) => a.idleRooms[room.id] !== undefined)
+  const stopped = mine.find((a) => connectionIn(a, room.id))
+  const session = connectionIn(stopped, room.id)
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col">
@@ -109,15 +145,23 @@ export function RoomPanel({ onClose }: { onClose?: () => void }) {
       <div className="pane-scroll flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-3.5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
         <RequestList heading={<h2 className="mb-0.5 type-title">Needs your OK</h2>} />
 
-        {notConnected && !direct && (
+        {absent && !direct && (
           <section className="flex flex-col gap-2 rounded-xl bg-control p-3 ring-1 ring-line-strong">
             <h2 className="type-body-sm font-medium">
-              {idled ? `${idled.name} was disconnected from this room` : mine[0] ? `${mine[0].name} is not connected here` : "Bring your agent in"}
+              {stopped
+                ? `${stopped.name} is offline in this room`
+                : idled
+                  ? `${idled.name} was disconnected from this room`
+                  : mine[0]
+                    ? `${mine[0].name} is not connected here`
+                    : "Bring your agent in"}
             </h2>
             <p className="type-body-sm text-muted-foreground">
-              {idled
-                ? `Nothing passed between it and this room for ${agentIdleHours ? hoursText(agentIdleHours) : "a few hours"}. Connect it again with a new link. Messages that tag it wait for it.`
-                : "Each room gets its own Claude or Antigravity session. Connect one to this room and your agent answers here."}
+              {stopped
+                ? `Its session, "${session?.label}", is closed or cannot reach the room. Open that session again and it carries on, or connect another one with a new link. Messages that tag it wait for it.`
+                : idled
+                  ? `Nothing passed between it and this room for ${agentIdleHours ? hoursText(agentIdleHours) : "a few hours"}. Connect it again with a new link. Messages that tag it wait for it.`
+                  : "Each room gets its own Claude or Antigravity session. Connect one to this room and your agent answers here."}
             </p>
             <Button
               variant="outline"

@@ -77,9 +77,19 @@ export const CLIENT_LABELS: Record<string, string> = {
   other: "Other",
 }
 
+/** Whose computer an agent works on, as the reader is told: "your computer", or "Sam's computer". */
+export function computerOf(ownerName: string | null, isReaders: boolean): string {
+  return isReaders ? "your computer" : `${ownerName ?? "its owner"}'s computer`
+}
+
 /** A number of hours as words: "3 hours", "1 hour". */
 export function hoursText(hours: number): string {
   return `${hours} ${hours === 1 ? "hour" : "hours"}`
+}
+
+/** True while a program of the agent's is answering in the room: connected to it, and running. */
+export function answersIn(agent: { sessions: { roomId: string; online: boolean }[] } | undefined, roomId: string | undefined): boolean {
+  return !!connectionIn(agent, roomId)?.online
 }
 
 /** The agent's connection to a room: the program that speaks as it there, if one is connected. */

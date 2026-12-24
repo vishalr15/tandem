@@ -3,7 +3,9 @@ import { useSyncExternalStore } from "react"
 import { api, ApiError, upload } from "@/lib/api"
 import { AUTH_NOTES } from "@/lib/format"
 import type {
+  ActivityView,
   AgentView,
+  ApprovalStatus,
   ApprovalView,
   Client,
   FileView,
@@ -51,6 +53,11 @@ export interface RoomState {
   pluginMarketplace: string | null
   /** The approvals waiting for the signed-in person. */
   approvals: ApprovalView[]
+  /**
+   * Requests that stopped waiting without an answer given on this page: they ran out of time,
+   * their agent took them back, or they were answered somewhere else. Kept until dismissed.
+   */
+  ended: ApprovalView[]
   identities: Identity[]
   view: View
   roomId: string | null
@@ -63,8 +70,8 @@ export interface RoomState {
   arrivals: number
   /** True when the newest arrival is the signed-in person's own message. */
   lastArrivalMine: boolean
-  /** The agents working on a reply in the open room. */
-  typing: string[]
+  /** What each agent is doing in the open room, by agent id. */
+  activity: Record<string, ActivityView>
   /** Agents seen in any room this session, kept for the "agents online" list. */
   knownAgents: Member[]
   notificationsOn: boolean
@@ -88,6 +95,7 @@ const initial: RoomState = {
   agentIdleHours: 0,
   pluginMarketplace: null,
   approvals: [],
+  ended: [],
   identities: [],
   view: { kind: "room" },
   roomId: null,
@@ -98,13 +106,16 @@ const initial: RoomState = {
   connected: false,
   arrivals: 0,
   lastArrivalMine: false,
-  typing: [],
+  activity: {},
   knownAgents: [],
   notificationsOn: false,
   notificationsDecided: false,
   bannerDismissed: false,
   replyingTo: null,
 }
+
+/** How many requests that ended by themselves stay in view. */
+const ENDED_KEPT = 5
 
 const MENTION = /@([A-Za-z0-9][A-Za-z0-9_-]{1,29})/g
 
@@ -253,6 +264,7 @@ class RoomStore {
   }
 
   private async loadMe(): Promise<void> {
+    const waiting = this.state.approvals
     const data = await api<MeResponse>("GET", "/api/me")
     const rooms = data.rooms.map(normaliseRoom)
     const saved = localStorage.getItem(ROOM_KEY)
@@ -287,6 +299,10 @@ class RoomStore {
       roomId,
       knownAgents: this.mergeAgents(agents),
     })
+    // Requests that ended while this page was not listening.
+    const still = new Set((data.approvals ?? []).map((a) => a.id))
+    const gone = waiting.filter((a) => !still.has(a.id) && !this.deciding.has(a.id))
+    if (gone.length) void this.findEnded(gone)
   }
 
   /** Adds agents to the "agents online" list, newest facts first. */
@@ -305,7 +321,7 @@ class RoomStore {
         members: [],
         messages: [],
         hasOlder: false,
-        typing: [],
+        activity: {},
       })
       return
     }
@@ -330,7 +346,7 @@ class RoomStore {
     this.set({
       room: summary,
       members,
-      typing: room.typing ?? [],
+      activity: room.activity ?? {},
       messages: page.messages.map(normalise),
       hasOlder: page.messages.length === PAGE,
       knownAgents: this.mergeAgents(members.filter((m) => m.kind === "agent")),
@@ -366,7 +382,7 @@ class RoomStore {
         : {
             messages: [],
             members: [],
-            typing: [],
+            activity: {},
             replyingTo: null,
             room: this.state.rooms.find((r) => r.id === roomId) ?? null,
           }),
@@ -447,14 +463,47 @@ class RoomStore {
 
   // ---------------------------------------------------------------- approvals
 
-  /** Answers an approval. One that was decided or expired meanwhile is dropped from the list. */
-  async decide(id: string, decision: "allow" | "decline"): Promise<void> {
+  /** Requests this page is answering or has just answered: their end is the reader's own doing. */
+  private deciding = new Set<string>()
+
+  /**
+   * Answers an approval, and says what became of it: the answer given, or what it had come
+   * to already when it was decided or ran out of time meanwhile.
+   */
+  async decide(id: string, decision: "allow" | "decline"): Promise<ApprovalStatus> {
+    this.deciding.add(id)
+    setTimeout(() => this.deciding.delete(id), 15_000)
+    let status: ApprovalStatus = decision === "allow" ? "allowed" : "declined"
     try {
       await api("POST", `/api/approvals/${id}/decide`, { decision })
     } catch (err) {
-      if (!(err instanceof ApiError && err.status === 409)) throw err
+      if (!(err instanceof ApiError && err.status === 409)) {
+        this.deciding.delete(id)
+        throw err
+      }
+      // It was settled before this answer arrived: what it came to is in the decided ones.
+      const decided = await this.loadApprovals("decided").catch(() => [] as ApprovalView[])
+      status = decided.find((a) => a.id === id)?.status ?? "expired"
     }
     this.set({ approvals: this.state.approvals.filter((a) => a.id !== id) })
+    return status
+  }
+
+  /** Keeps a request that ended by itself in view, the newest few of them. */
+  noteEnded(list: ApprovalView[]) {
+    if (!list.length) return
+    const ids = new Set(list.map((a) => a.id))
+    this.set({ ended: [...this.state.ended.filter((a) => !ids.has(a.id)), ...list].slice(-ENDED_KEPT) })
+  }
+
+  dismissEnded(id: string) {
+    this.set({ ended: this.state.ended.filter((a) => a.id !== id) })
+  }
+
+  /** Finds what became of requests that were waiting when this page last looked and are gone now. */
+  private async findEnded(gone: ApprovalView[]): Promise<void> {
+    const decided = await this.loadApprovals("decided").catch(() => [] as ApprovalView[])
+    this.noteEnded(gone.flatMap((g) => decided.filter((d) => d.id === g.id)))
   }
 
   async loadApprovals(status: "pending" | "decided"): Promise<ApprovalView[]> {
@@ -758,7 +807,10 @@ class RoomStore {
       patch.arrivals = s.arrivals + 1
       patch.lastArrivalMine = mine
       // An agent's message ends its dots, whichever event arrives first.
-      patch.typing = s.typing.filter((id) => id !== message.sender?.id)
+      const sender = message.sender?.id
+      if (sender && s.activity[sender]?.kind === "message") {
+        patch.activity = Object.fromEntries(Object.entries(s.activity).filter(([id]) => id !== sender))
+      }
     }
     this.set(patch)
 
@@ -818,13 +870,14 @@ class RoomStore {
           decidedAt: event.approval.decidedAt ?? null,
         }
         const others = s.approvals.filter((a) => a.id !== approval.id)
-        const isNew =
-          approval.status === "pending" &&
-          !s.approvals.some((a) => a.id === approval.id)
+        const wasWaiting = s.approvals.some((a) => a.id === approval.id)
+        const isNew = approval.status === "pending" && !wasWaiting
         this.set({
           approvals:
             approval.status === "pending" ? [...others, approval] : others,
         })
+        // One that stopped waiting without the reader's answer here stays in view with what became of it.
+        if (approval.status !== "pending" && wasWaiting && !this.deciding.has(approval.id)) this.noteEnded([approval])
         if (isNew) {
           this.notify(
             "A request needs your answer",
@@ -853,16 +906,17 @@ class RoomStore {
       case "members":
         await this.refresh().catch(() => {})
         break
-      case "typing":
+      case "activity": {
         if (event.roomId !== s.roomId) break
+        const { [event.agentId]: before, ...rest } = s.activity
+        // An agent that starts on a message brings its dots into view, as a new message would.
+        const started = event.activity?.kind === "message" && before?.kind !== "message"
         this.set({
-          typing: event.typing
-            ? [...s.typing.filter((id) => id !== event.agentId), event.agentId]
-            : s.typing.filter((id) => id !== event.agentId),
-          arrivals: event.typing ? s.arrivals + 1 : s.arrivals,
-          lastArrivalMine: false,
+          activity: event.activity ? { ...rest, [event.agentId]: event.activity } : rest,
+          ...(started ? { arrivals: s.arrivals + 1, lastArrivalMine: false } : {}),
         })
         break
+      }
     }
   }
 }

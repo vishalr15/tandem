@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Db } from './db.js';
 import { looksPrivate } from './privacy.js';
+import { namedWithoutTag, tagVocatives } from './tagging.js';
 
 /**
  * The room's rules live in this file.
@@ -119,9 +120,34 @@ export interface Approval {
   decidedAt: number | null;
   /** For a held reply: what in it looks private. */
   reasons: string[];
-  /** For a held reply: what to post once allowed. */
-  payload: { text: string; replyTo: number | null; files: string[] } | null;
+  /** For a held reply: what to post once allowed. For a room change an agent asked for: the change. */
+  payload: { text: string; replyTo: number | null; files: string[] } | { action: AgentAction } | null;
 }
+
+/** A change to rooms that an agent makes for its owner. People are named by id. */
+export type AgentAction =
+  | { type: 'create_room'; name: string; description: string; people: string[] }
+  | { type: 'add_people'; roomId: string; people: string[] };
+
+/** What came of an agent's room change. */
+export interface ActionResult {
+  done: boolean;
+  /** The room that was made or added to. */
+  room: { id: string; name: string } | null;
+  /** The people who are in the room because of it, by name. */
+  added: string[];
+  /** Those named who were in the room already. */
+  alreadyThere: string[];
+  /** Why it was not done, when it was not. */
+  problem: string | null;
+}
+
+/**
+ * What an agent is doing, as its room shows it: working on a message of the room, or busy
+ * with other work on its owner's computer. `waiting` is true while its program waits for
+ * its owner there, as at a permission prompt.
+ */
+export type Activity = { kind: 'message'; messageId: number; waiting: boolean } | { kind: 'busy'; waiting: boolean };
 
 export interface Delivery {
   id: string;
@@ -146,6 +172,7 @@ export type ServerEvent =
   | { type: 'delivery'; delivery: Delivery }
   | { type: 'members'; userId: string }
   | { type: 'typing'; roomId: string; agentId: string; typing: boolean }
+  | { type: 'activity'; roomId: string; agentId: string; activity: Activity | null }
   | { type: 'session-removed'; agentId: string; sessionId: string; roomId: string };
 
 export class RoomError extends Error {
@@ -183,8 +210,14 @@ const TOOL_APPROVAL_TTL_MAX = 15 * 60;
 const PAIR_TICKET_TTL = 15 * 60 * 1000;
 const DELIVERY_LEASE = 60 * 1000;
 const NOTICES_KEPT = 20;
-/** How long the dots under a room stay without the agent saying it is still working. */
-const TYPING_TTL = 90 * 1000;
+/** How long a room shows what an agent is doing without the agent's program saying so again. */
+const ACTIVITY_TTL = 90 * 1000;
+/** How long a reply that was sent back for naming a member without a tag is let through when sent again. */
+const TAG_CHECK_TTL = 10 * 60 * 1000;
+/** How long the same room change asked for again counts as the one already made. */
+const ACTION_REPEAT_TTL = 10 * 60 * 1000;
+/** How long the outcome of an agent's room change is kept for the agent to ask for. */
+const ACTION_RESULT_TTL = 30 * 60 * 1000;
 /** How long an unaddressed message waits for an agent that is not connected before it becomes background. */
 const OPEN_MESSAGE_TTL = 10 * 60 * 1000;
 /**
@@ -193,6 +226,8 @@ const OPEN_MESSAGE_TTL = 10 * 60 * 1000;
  * each other going.
  */
 export const AGENT_RUN_LIMIT = 6;
+/** How long after an agent's message an untagged message from whom it spoke to counts as following it. */
+const FOLLOW_UP_TTL = 10 * 60 * 1000;
 /** How long a reply held for its owner's OK waits before it is dropped. */
 const POST_APPROVAL_TTL = 10 * 60 * 1000;
 /** How long a file uploaded for a message that was never sent is kept. */
@@ -375,6 +410,11 @@ export interface RelayView {
   approved: boolean;
 }
 
+/** The outcome of a room change that was not made. */
+function notDone(problem: string): ActionResult {
+  return { done: false, room: null, added: [], alreadyThere: [], problem };
+}
+
 export class RoomService {
   private listeners = new Set<(e: ServerEvent) => void>();
   private waiters = new Map<string, Set<(a: Approval) => void>>();
@@ -384,8 +424,12 @@ export class RoomService {
   /** Answers to ask_owner requests that the asking call did not get to hear, per agent. */
   private notices = new Map<string, Approval[]>();
   private workWaiters = new Map<string, Set<() => void>>();
-  /** Until when each agent shows as working on a reply in a room, by "agentId roomId". */
-  private typing = new Map<string, number>();
+  /** What each agent is doing in a room and until when the room shows it, by "agentId roomId". */
+  private activity = new Map<string, { until: number; activity: Activity }>();
+  /** The reply each agent was last sent back for naming a member without a tag, by "agentId roomId". */
+  private tagChecks = new Map<string, { text: string; at: number }>();
+  /** What came of each room change an agent asked for, by approval id, and of its last one, by agent id. */
+  private actionResults = new Map<string, { result: ActionResult; at: number; key: string }>();
 
   constructor(
     private readonly db: Db,
@@ -630,6 +674,9 @@ export class RoomService {
 
   /** Tells everyone listening that these connections of an agent in a room are gone. */
   private sessionsEnded(agentId: string, roomId: string, sessionIds: string[]): void {
+    // What the ended connection's program said the agent was doing is no longer shown.
+    const agent = sessionIds.length ? this.getUser(agentId) : null;
+    if (agent) this.setActivity(agent, roomId, null);
     for (const sessionId of sessionIds) {
       this.seenWritten.delete(sessionId);
       this.activeWritten.delete(sessionId);
@@ -1187,10 +1234,20 @@ export class RoomService {
       };
 
       const mentions = this.mentioned(room.id, clean, sender);
-      // A person's message that names nobody is open to their own agents. An agent's never is,
-      // so agents cannot set each other off.
+      // A person who answers an agent's message with Reply speaks to that agent, with or without a tag.
+      const answered = sender.kind === 'person' && replyTo !== null ? this.getMessage(replyTo) : null;
+      const answeredAgent = answered?.senderId ? this.getUser(answered.senderId) : null;
+      if (answeredAgent?.kind === 'agent' && this.canAccessRoom(answeredAgent, room.id) && !mentions.some((u) => u.id === answeredAgent.id)) {
+        mentions.push(answeredAgent);
+      }
+      // A person's message that names nobody goes on with the agent that just spoke to them,
+      // when there is one, and is open to their own agents otherwise. Either way the agent
+      // decides whether to answer. An agent's message that names nobody reaches no agent, so
+      // agents cannot set each other off.
       if (!mentions.length && sender.kind === 'person' && room.kind !== 'direct') {
-        for (const agent of this.agentsOf(sender.id)) release(agent, false);
+        const followed = answered ? null : this.followedAgent(room.id, sender, msg.id, now);
+        if (followed) release(followed.agent, false, followed.agent.ownerId === sender.id ? 'owner' : 'request');
+        else for (const agent of this.agentsOf(sender.id)) release(agent, false);
       }
 
       // Someone else's mention reaches the agent at once, as a request: the agent answers what
@@ -1229,6 +1286,41 @@ export class RoomService {
     if (sender.kind === 'agent') this.setTyping(sender, room.id, false);
     for (const e of events) this.emit(e);
     return message;
+  }
+
+  /**
+   * The agent a person's untagged message most likely goes on talking to: the one that wrote
+   * the last message in the room before it, the person's own aside, when that message was for
+   * them (it answers one of theirs, or tags them) and is recent. `beforeId` and `at` are the
+   * untagged message's id and time.
+   */
+  private followedAgent(roomId: string, person: User, beforeId: number, at: number): { agent: User; messageId: number } | null {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM messages WHERE room_id = ? AND id < ? AND sender_id IS NOT NULL AND sender_id != ?
+         ORDER BY id DESC LIMIT 1`,
+      )
+      .get(roomId, beforeId, person.id) as Row | undefined;
+    if (!row) return null;
+    const last = toMessage(row);
+    const agent = this.getUser(last.senderId!);
+    if (!agent || agent.kind !== 'agent' || at - last.createdAt > FOLLOW_UP_TTL || !this.canAccessRoom(agent, roomId)) return null;
+    const answered = last.replyTo !== null ? this.getMessage(last.replyTo) : null;
+    const isForThem = answered?.senderId === person.id || this.mentioned(roomId, last.text, agent).some((u) => u.id === person.id);
+    return isForThem ? { agent, messageId: last.id } : null;
+  }
+
+  /**
+   * For a message handed to an agent without a tag: the agent's own message it most likely
+   * follows, or null when its writer wrote it to nobody in particular.
+   */
+  followedBy(delivery: Delivery): number | null {
+    if (delivery.addressed) return null;
+    const message = this.getMessage(delivery.messageId);
+    const sender = message?.senderId ? this.getUser(message.senderId) : null;
+    if (!message || !sender || sender.kind !== 'person') return null;
+    const followed = this.followedAgent(message.roomId, sender, message.id, message.createdAt);
+    return followed?.agent.id === delivery.agentId ? followed.messageId : null;
   }
 
   /** How many of the room's latest messages in a row agents wrote, with no person in between. */
@@ -1380,43 +1472,80 @@ export class RoomService {
     return rows.map(toDelivery);
   }
 
-  // ---------------------------------------------------------------- typing
+  // ---------------------------------------------------------------- what an agent is doing
 
   /**
-   * Shows or hides the dots that say the agent is working on a reply in a room. They go
-   * away by themselves after a while unless set again, and when the agent posts there.
+   * Shows in a room what the agent is doing there, or with null that it is doing nothing.
+   * What is shown goes away by itself after a while unless it is set again.
    */
-  setTyping(agent: User, roomId: string, typing: boolean): void {
+  setActivity(agent: User, roomId: string, next: Activity | null): void {
     if (agent.kind !== 'agent') return;
     const key = `${agent.id} ${roomId}`;
-    const was = this.typing.has(key);
-    if (typing) {
+    const before = this.activity.get(key)?.activity ?? null;
+    if (next) {
       if (!this.canAccessRoom(agent, roomId)) return;
-      this.typing.set(key, this.now() + TYPING_TTL);
+      // A message of another room is not named here.
+      if (next.kind === 'message' && this.getMessage(next.messageId)?.roomId !== roomId) next = { ...next, messageId: 0 };
+      this.activity.set(key, { until: this.now() + ACTIVITY_TTL, activity: next });
     } else {
-      this.typing.delete(key);
+      this.activity.delete(key);
     }
-    if (was !== typing) this.emit({ type: 'typing', roomId, agentId: agent.id, typing });
+    if (JSON.stringify(before) === JSON.stringify(next)) return;
+    this.emit({ type: 'activity', roomId, agentId: agent.id, activity: next });
+    const replying = next?.kind === 'message';
+    if ((before?.kind === 'message') !== replying) this.emit({ type: 'typing', roomId, agentId: agent.id, typing: replying });
   }
 
-  /** The agents working on a reply in a room now. */
-  typingIn(roomId: string): string[] {
+  /**
+   * Shows or hides the dots that say the agent is working on a reply in a room: on the
+   * message it was last handed there. Hiding them leaves other work of the agent's shown.
+   */
+  setTyping(agent: User, roomId: string, typing: boolean): void {
+    const current = this.activity.get(`${agent.id} ${roomId}`)?.activity;
+    if (!typing) {
+      if (current?.kind === 'message') this.setActivity(agent, roomId, null);
+      return;
+    }
+    if (current?.kind === 'message') {
+      this.setActivity(agent, roomId, current);
+      return;
+    }
+    const handed = this.db
+      .prepare(
+        `SELECT m.id FROM deliveries d JOIN messages m ON m.id = d.message_id
+         WHERE d.agent_id = ? AND m.room_id = ? AND d.addressed = 1 AND d.status IN ('ready', 'delivered')
+         ORDER BY m.id DESC LIMIT 1`,
+      )
+      .get(agent.id, roomId) as { id: number } | undefined;
+    this.setActivity(agent, roomId, { kind: 'message', messageId: handed?.id ?? 0, waiting: false });
+  }
+
+  /** What each agent is doing in a room now, by agent id. */
+  activityIn(roomId: string): Record<string, Activity> {
     const now = this.now();
-    const out: string[] = [];
-    for (const [key, until] of this.typing) {
+    const out: Record<string, Activity> = {};
+    for (const [key, entry] of this.activity) {
       const [agentId, room] = key.split(' ');
-      if (room === roomId && until > now) out.push(agentId!);
+      if (room === roomId && entry.until > now) out[agentId!] = entry.activity;
     }
     return out;
   }
 
-  private sweepTyping(): void {
+  /** The agents working on a reply in a room now. */
+  typingIn(roomId: string): string[] {
+    return Object.entries(this.activityIn(roomId))
+      .filter(([, a]) => a.kind === 'message')
+      .map(([agentId]) => agentId);
+  }
+
+  private sweepActivity(): void {
     const now = this.now();
-    for (const [key, until] of this.typing) {
-      if (until > now) continue;
-      this.typing.delete(key);
+    for (const [key, entry] of this.activity) {
+      if (entry.until > now) continue;
+      this.activity.delete(key);
       const [agentId, roomId] = key.split(' ');
-      this.emit({ type: 'typing', roomId: roomId!, agentId: agentId!, typing: false });
+      this.emit({ type: 'activity', roomId: roomId!, agentId: agentId!, activity: null });
+      if (entry.activity.kind === 'message') this.emit({ type: 'typing', roomId: roomId!, agentId: agentId!, typing: false });
     }
   }
 
@@ -1537,7 +1666,15 @@ export class RoomService {
    */
   requestApproval(
     agent: User,
-    input: { kind: 'ask' | 'tool'; title: string; detail?: string; roomId?: string | null; ttlSeconds?: number },
+    input: {
+      kind: 'ask' | 'tool';
+      title: string;
+      detail?: string;
+      roomId?: string | null;
+      ttlSeconds?: number;
+      /** A room change that is made when the owner allows the request. */
+      action?: AgentAction;
+    },
   ): Approval {
     if (agent.kind !== 'agent') throw new RoomError(403, 'forbidden', 'Only agents ask their owner.');
     const title = String(input.title ?? '').trim();
@@ -1559,6 +1696,7 @@ export class RoomService {
       title,
       detail: String(input.detail ?? ''),
       ttlMs,
+      payload: input.action ? { action: input.action } : undefined,
     });
     this.emit({ type: 'approval', approval, answeredInline: false });
     if (approval.kind === 'ask' && roomId) {
@@ -1601,7 +1739,7 @@ export class RoomService {
 
   /** Expires every pending approval whose time is up. Returns how many expired. */
   sweepExpired(): number {
-    this.sweepTyping();
+    this.sweepActivity();
     const now = this.now();
     const due = this.db
       .prepare("SELECT id FROM approvals WHERE status = 'pending' AND expires_at <= ?")
@@ -1617,7 +1755,7 @@ export class RoomService {
 
   /** Applies the consequences of an approval that just left the pending state. */
   private settle(approval: Approval): Approval {
-    if (approval.kind === 'post' && approval.status === 'allowed' && approval.payload && approval.roomId) {
+    if (approval.kind === 'post' && approval.status === 'allowed' && approval.payload && 'text' in approval.payload && approval.roomId) {
       const agent = this.getUser(approval.agentId);
       if (agent && this.canAccessRoom(agent, approval.roomId)) {
         try {
@@ -1647,6 +1785,15 @@ export class RoomService {
         });
       }
       if (d && next === 'ready') this.emit({ type: 'delivery', delivery: toDelivery(d) });
+    }
+    if (approval.payload && 'action' in approval.payload) {
+      const agent = this.getUser(approval.agentId);
+      const owner = this.getUser(approval.ownerId);
+      const result =
+        approval.status === 'allowed' && agent && owner
+          ? this.performAction(owner, agent, approval.payload.action)
+          : notDone(approval.status === 'declined' ? 'Your owner declined it.' : 'Your owner did not answer in time.');
+      this.rememberAction(approval.agentId, approval.id, approval.payload.action, result);
     }
     // A caller still waiting on this approval gets the outcome as the result of its own call.
     const waiting = this.waiters.get(approval.id);
@@ -1752,6 +1899,7 @@ export class RoomService {
   ): { message: Message } | { held: Approval } {
     if (agent.kind !== 'agent') throw new RoomError(403, 'forbidden', 'Only agents post through tools.');
     const room = this.requireRoomAccess(agent, roomId);
+    text = this.tagAddressed(agent, room.id, String(text ?? ''));
     const others = this.membersOf(room.id).some((u) => u.kind === 'person' && u.id !== agent.ownerId);
     const reasons = others ? looksPrivate(String(text ?? '')) : [];
     if (others && this.answersOthers(agent, room.id, opts.replyTo ?? null)) {
@@ -1785,6 +1933,181 @@ export class RoomService {
     this.setTyping(agent, room.id, false);
     this.emit({ type: 'approval', approval: held, answeredInline: false });
     return { held };
+  }
+
+  /** The room's members other than `agent` that `text` does not tag. */
+  private untagged(agent: User, roomId: string, text: string): User[] {
+    const told = new Set(this.mentioned(roomId, text, agent).map((u) => u.id));
+    return this.membersOf(roomId).filter((u) => u.id !== agent.id && !told.has(u.id));
+  }
+
+  /** An agent's message with a tag put where it speaks to a member by their name alone. */
+  private tagAddressed(agent: User, roomId: string, text: string): string {
+    return tagVocatives(
+      text,
+      this.untagged(agent, roomId, text).map((u) => u.name),
+    );
+  }
+
+  /**
+   * The members an agent's reply names without tagging them, for sending the reply back to
+   * the agent once. Its owner is left out. The same text sent again within some minutes is
+   * let through, for a reply that only mentions them.
+   */
+  checkTags(agent: User, roomId: string, text: string): string[] {
+    const key = `${agent.id} ${roomId}`;
+    const clean = String(text ?? '').trim();
+    const last = this.tagChecks.get(key);
+    this.tagChecks.delete(key);
+    if (last && last.text === clean && this.now() - last.at < TAG_CHECK_TTL) return [];
+    const tagged = this.tagAddressed(agent, roomId, clean);
+    const names = namedWithoutTag(
+      tagged,
+      this.untagged(agent, roomId, tagged)
+        .filter((u) => u.id !== agent.ownerId)
+        .map((u) => u.name),
+    );
+    if (names.length) this.tagChecks.set(key, { text: clean, at: this.now() });
+    return names;
+  }
+
+  // ---------------------------------------------------------------- an agent's room changes
+
+  /** The people among those `owner` shares a room with that `names` name, and the names that fit nobody. */
+  private peopleNamed(owner: User, names: string[]): { found: User[]; unknown: string[] } {
+    const known = new Map(this.peopleKnownTo(owner).map((u) => [u.name.toLowerCase(), u]));
+    const found: User[] = [];
+    const unknown: string[] = [];
+    for (const raw of names) {
+      const name = String(raw ?? '')
+        .trim()
+        .replace(/^@/, '');
+      if (!name || name.toLowerCase() === owner.name.toLowerCase()) continue;
+      const person = known.get(name.toLowerCase());
+      if (!person) unknown.push(name);
+      else if (!found.some((f) => f.id === person.id)) found.push(person);
+    }
+    return { found, unknown };
+  }
+
+  /**
+   * An agent makes a room for its owner, or adds people to the room it is connected to. It
+   * happens at once on its owner's word. While the agent is answering someone else, its owner
+   * is asked first and it happens when they allow it. `unknown` are names that fit nobody the
+   * owner shares a room with.
+   */
+  agentAction(
+    agent: User,
+    input:
+      | { type: 'create_room'; name: string; description?: string; people?: string[] }
+      | { type: 'add_people'; roomId: string; people: string[] },
+  ): { result: ActionResult; unknown: string[] } | { approval: Approval; unknown: string[] } {
+    if (agent.kind !== 'agent') throw new RoomError(403, 'forbidden', 'Only agents change rooms through tools.');
+    const owner = this.requireUser(agent.ownerId!);
+    const { found, unknown } = this.peopleNamed(owner, input.people ?? []);
+    const names = found.map((u) => u.name).join(', ');
+    let action: AgentAction;
+    let title: string;
+    if (input.type === 'create_room') {
+      action = {
+        type: 'create_room',
+        name: this.checkRoomName(input.name),
+        description: this.checkDescription(input.description ?? ''),
+        people: found.map((u) => u.id),
+      };
+      title = `Make the room "${action.name}"${names ? ` with ${names}` : ''}`;
+    } else {
+      const room = this.requireRoomAccess(agent, input.roomId);
+      if (room.kind === 'direct') throw new RoomError(400, 'direct', 'A direct conversation stays between two people.');
+      if (!found.length) {
+        throw new RoomError(
+          404,
+          'no_people',
+          unknown.length
+            ? `${unknown.join(', ')}: not someone ${owner.name} shares a room with. ${owner.name} invites new people with a link from the room.`
+            : 'Name the people to add.',
+        );
+      }
+      action = { type: 'add_people', roomId: room.id, people: found.map((u) => u.id) };
+      title = `Add ${names} to "${room.name}"`;
+    }
+
+    // The same change asked for again shortly after it was made is not made twice.
+    const last = this.actionResults.get(agent.id);
+    if (last && last.result.done && last.key === JSON.stringify(action) && this.now() - last.at < ACTION_REPEAT_TTL) {
+      return { result: last.result, unknown };
+    }
+
+    const scope = agent.roomScope ?? (action.type === 'add_people' ? action.roomId : null);
+    const asker = this.askedByOther(agent, scope);
+    if (!asker) {
+      const result = this.performAction(owner, agent, action);
+      this.rememberAction(agent.id, null, action, result);
+      return { result, unknown };
+    }
+    const approval = this.requestApproval(agent, {
+      kind: 'ask',
+      title,
+      detail: `${agent.name} is answering ${asker.name}. ${
+        action.type === 'create_room' ? 'The room is made in your name.' : 'Whoever is added can read everything said in the room so far.'
+      }`,
+      roomId: scope,
+      action,
+    });
+    return { approval, unknown };
+  }
+
+  /** Makes a room change in the owner's name, and says what came of it. */
+  private performAction(owner: User, agent: User, action: AgentAction): ActionResult {
+    try {
+      const room =
+        action.type === 'create_room' ? this.createRoom(owner, action.name, action.description) : this.requirePersonIn(owner, action.roomId);
+      if (action.type === 'create_room') this.postSystem(room.id, `${agent.name} made this room for ${owner.name}`);
+      const added: string[] = [];
+      const alreadyThere: string[] = [];
+      for (const id of action.people) {
+        const person = this.getUser(id);
+        if (!person) continue;
+        if (this.canAccessRoom(person, room.id)) alreadyThere.push(person.name);
+        else {
+          this.addPerson(owner, room.id, person.id, agent);
+          added.push(person.name);
+        }
+      }
+      return { done: true, room: { id: room.id, name: room.name }, added, alreadyThere, problem: null };
+    } catch (err) {
+      if (!(err instanceof RoomError)) throw err;
+      return notDone(err.message);
+    }
+  }
+
+  private rememberAction(agentId: string, approvalId: string | null, action: AgentAction, result: ActionResult): void {
+    const now = this.now();
+    for (const [key, kept] of this.actionResults) if (now - kept.at > ACTION_RESULT_TTL) this.actionResults.delete(key);
+    const entry = { result, at: now, key: JSON.stringify(action) };
+    this.actionResults.set(agentId, entry);
+    if (approvalId) this.actionResults.set(approvalId, entry);
+  }
+
+  /** What came of the room change an approval was for, once it is decided and for a while after. */
+  actionResultOf(approvalId: string): ActionResult | null {
+    return this.actionResults.get(approvalId)?.result ?? null;
+  }
+
+  /**
+   * The member other than its owner whose message the agent was last handed, in one room or
+   * in any: whom it is answering now, as far as the room can tell.
+   */
+  private askedByOther(agent: User, roomId: string | null): User | null {
+    const row = this.db
+      .prepare(
+        `SELECT m.sender_id FROM deliveries d JOIN messages m ON m.id = d.message_id
+         WHERE d.agent_id = ? AND (? IS NULL OR m.room_id = ?) AND d.status IN ('ready', 'delivered')
+         ORDER BY m.id DESC LIMIT 1`,
+      )
+      .get(agent.id, roomId, roomId) as { sender_id: string | null } | undefined;
+    const sender = row?.sender_id ? this.getUser(row.sender_id) : null;
+    return sender && sender.id !== agent.id && sender.id !== agent.ownerId ? sender : null;
   }
 
   /**
@@ -1983,14 +2306,14 @@ export class RoomService {
     return other;
   }
 
-  /** Adds a person the adder already shares another room with. */
-  addPerson(by: User, roomId: string, userId: string): void {
+  /** Adds a person the adder already shares another room with. `via` is the adder's agent, when it did so for them. */
+  addPerson(by: User, roomId: string, userId: string, via?: User): void {
     const room = this.requirePersonIn(by, roomId);
     if (room.kind === 'direct') throw new RoomError(400, 'direct', 'A direct conversation stays between two people.');
     const other = this.requireKnown(by, userId);
     if (this.canAccessRoom(other, room.id)) return;
     this.addToRoom(room.id, other.id);
-    this.postSystem(room.id, `${by.name} added ${other.name}`);
+    this.postSystem(room.id, via ? `${via.name} added ${other.name} for ${by.name}` : `${by.name} added ${other.name}`);
     this.emit({ type: 'members', userId: other.id });
   }
 

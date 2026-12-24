@@ -16,6 +16,7 @@ import {
 } from "lucide-react"
 
 import { messageOf } from "@/lib/api"
+import { answersIn, connectionIn } from "@/lib/format"
 import { store, useRoom } from "@/lib/store"
 import { MD, useMedia } from "@/lib/use-media"
 import { useDialogs } from "@/components/dialogs/dialog-host"
@@ -132,7 +133,9 @@ export function Conversation({
   const people = members.filter((m) => m.kind === "person")
   const agents = members.filter((m) => m.kind === "agent")
   const direct = room.kind === "direct"
-  const unconnected = !mine.some((a) => a.sessions.some((c) => c.roomId === room.id))
+  // The robot button stays for as long as no program of the reader's agent is answering here.
+  const absent = !mine.some((a) => answersIn(a, room.id))
+  const stopped = mine.find((a) => connectionIn(a, room.id))
   const title = direct ? (room.directWith?.name ?? room.name) : room.name
   const counts = `${people.length} ${people.length === 1 ? "person" : "people"} · ${agents.length} ${agents.length === 1 ? "agent" : "agents"}`
 
@@ -189,12 +192,16 @@ export function Conversation({
                   : counts}
           </p>
         </div>
-        {!direct && unconnected && (
+        {!direct && absent && (
           <HeaderButton
-            label={mine[0] ? `Connect ${mine[0].name}` : "Connect your agent"}
+            label={
+              stopped ? `${stopped.name} is offline here: connect a session` : mine[0] ? `Connect ${mine[0].name}` : "Connect your agent"
+            }
             onClick={() => dialogs({ kind: "connect", agentId: mine[0]?.id, roomId: room.id })}
+            className="relative"
           >
             <Bot />
+            <span className="absolute top-1.5 right-1.5 size-[7px] rounded-full bg-request ring-2 ring-background" aria-hidden />
           </HeaderButton>
         )}
         {!direct && (
