@@ -17,7 +17,7 @@ export type Program = (typeof PROGRAMS)[number];
  * manifest, integrations/claude-app/.claude-plugin/plugin.json. The plugin's files are not
  * part of the running server, so its version is written here as well.
  */
-export const CLAUDE_PLUGIN_VERSION = '0.8.1';
+export const CLAUDE_PLUGIN_VERSION = '0.8.2';
 
 /** The newest version of each program, as this server ships it. Null: not known here. */
 export type Latest = Record<Program, string | null>;

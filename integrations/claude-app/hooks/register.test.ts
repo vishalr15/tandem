@@ -18,6 +18,8 @@ function world(on: any, routes: Record<string, (call: Call) => unknown>) {
   const toasts: string[] = []
   /** What the plugin put in the status line, in order; undefined clears it. */
   const statuses: (string | undefined)[] = []
+  /** What the plugin wrote into the transcript. */
+  const logged: string[] = []
   session.id = 'session-one'
   mock.store(on)
   const clock = mock.clock(on)
@@ -30,7 +32,10 @@ function world(on: any, routes: Record<string, (call: Call) => unknown>) {
     statuses.push(e.text)
     return { value: undefined }
   })
-  on('ui.log', () => ({ value: undefined }))
+  on('ui.log', (_: unknown, e: any) => {
+    logged.push(String(e.text))
+    return { value: undefined }
+  })
   on('ui.toast', (_: unknown, e: any) => {
     toasts.push(String(e.text))
     return { value: undefined }
@@ -61,11 +66,11 @@ function world(on: any, routes: Record<string, (call: Call) => unknown>) {
     const path = e.url.replace('https://room.example', '').split('?')[0]
     const answer = routes[`${call.method} ${path}`]
     const body: any = answer ? answer(call) : { error: { message: 'No such endpoint.' } }
-    const status = body?.error?.code === 'bad_token' ? 401 : answer ? 200 : 404
+    const status = body?.error?.code === 'bad_token' ? 401 : !answer ? 404 : body?.error ? 504 : 200
     const text = JSON.stringify(body)
     return { value: { status, ok: status === 200, headers: {}, text } }
   })
-  return { calls, prompts, clock, written, toasts, statuses }
+  return { calls, prompts, clock, written, toasts, statuses, logged }
 }
 
 const pairRoute = {
@@ -144,7 +149,7 @@ test('/room status says when the room cannot be reached, and keeps what this ses
   const { clock } = world(on, pairRoute)
   await $.session.start({ cwd: '/work/workshop', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'room', args: `join ${LINK}`, origin: TYPED, presentation: SCREEN })
-  await clock.advance(2000)
+  await clock.advance(4000)
 
   const status = await $.command.run({ command: 'room', args: 'status', origin: TYPED, presentation: SCREEN })
   const lines = String(status.text).split('\n')
@@ -152,6 +157,59 @@ test('/room status says when the room cannot be reached, and keeps what this ses
   expect(lines[0]).toMatch(/^tandem: offline, trying again in \d+ s \(No such endpoint\.\)$/)
   expect(lines).toContain('rooms: the room could not be asked just now (No such endpoint.)')
   expect(lines).toContain('right now: waiting for messages')
+})
+
+test('when a waiting request gets no answer the session asks with short ones, and says nothing about it', async ($, on) => {
+  let isHandedOut = false
+  const { calls, prompts, clock, statuses, logged } = world(on, {
+    ...pairRoute,
+    'GET /api/agent/events': (call) => {
+      if (call.url.endsWith('wait=25')) return { error: { message: 'no complete answer' } }
+      if (isHandedOut) return { deliveries: [], approvals: [] }
+      isHandedOut = true
+      return { deliveries: [], approvals: [{ title: 'Bump OpenXR', status: 'allowed' }] }
+    },
+  })
+  await $.session.start({ cwd: '/work/workshop', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'room', args: `join ${LINK}`, origin: TYPED, presentation: SCREEN })
+  const waits = () => calls.filter(c => c.url.includes('/events')).map(c => c.url.split('wait=')[1])
+
+  await clock.advance(4000)
+  expect(waits()).toEqual(['25', '0'])
+  expect(prompts[0]).toContain('Request: Bump OpenXR\nAnswer: allowed')
+
+  await clock.advance(60_000)
+  expect(waits().slice(2).every(w => w === '0')).toBe(true)
+  expect(waits().length).toBeGreaterThan(6)
+  expect(waits().length).toBeLessThan(9)
+
+  // After five minutes it tries a waiting request again.
+  await clock.advance(5 * 60_000)
+  expect(waits().filter(w => w === '25').length).toBe(2)
+  expect(statuses.some(s => s?.includes('offline'))).toBe(false)
+  expect(logged).toEqual([])
+})
+
+test('a room out of reach shows as offline at once, and the transcript says so once after two minutes', async ($, on) => {
+  let isDown = true
+  const { clock, statuses, logged } = world(on, {
+    ...pairRoute,
+    'GET /api/agent/events': () => (isDown ? { error: { message: 'The room answered 504.' } } : { deliveries: [], approvals: [] }),
+  })
+  await $.session.start({ cwd: '/work/workshop', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'room', args: `join ${LINK}`, origin: TYPED, presentation: SCREEN })
+
+  await clock.advance(4000)
+  expect(statuses.at(-1)).toContain('(offline)')
+  await clock.advance(90_000)
+  expect(logged).toEqual([])
+  await clock.advance(10 * 60_000)
+  expect(logged.length).toBe(1)
+  expect(logged[0]).toContain('The room "Workshop" cannot be reached (The room answered 504.).')
+
+  isDown = false
+  await clock.advance(20_000)
+  expect(statuses.at(-1)).not.toContain('offline')
 })
 
 test('a join that no person typed is refused before anything is sent', async ($, on) => {

@@ -1646,17 +1646,20 @@ export class RoomService {
     return mine;
   }
 
-  /** Resolves when something new is ready for the agent, or after `timeoutMs`. */
-  waitForAgentWork(agentId: string, timeoutMs: number): Promise<void> {
+  /** Resolves when something new is ready for the agent, after `timeoutMs`, or once `gone` says the caller has left. */
+  waitForAgentWork(agentId: string, timeoutMs: number, gone?: AbortSignal): Promise<void> {
+    if (gone?.aborted) return Promise.resolve();
     return new Promise((resolve) => {
       const set = this.workWaiters.get(agentId) ?? new Set();
       this.workWaiters.set(agentId, set);
       const done = () => {
         clearTimeout(timer);
+        gone?.removeEventListener('abort', done);
         set.delete(done);
         resolve();
       };
       const timer = setTimeout(done, timeoutMs);
+      gone?.addEventListener('abort', done, { once: true });
       set.add(done);
     });
   }
@@ -1973,20 +1976,27 @@ export class RoomService {
     return approval;
   }
 
-  /** Resolves when the approval is decided or expires, or after `timeoutMs` with it still pending. */
-  waitForApproval(approvalId: string, timeoutMs: number): Promise<Approval | null> {
+  /**
+   * Resolves when the approval is decided or expires, or with it still pending after `timeoutMs`
+   * or once `gone` says the caller has left. An answer that comes after the caller left reaches
+   * the agent as a notice.
+   */
+  waitForApproval(approvalId: string, timeoutMs: number, gone?: AbortSignal): Promise<Approval | null> {
     const current = this.getApproval(approvalId);
-    if (!current || current.status !== 'pending' || timeoutMs <= 0) return Promise.resolve(current);
+    if (!current || current.status !== 'pending' || timeoutMs <= 0 || gone?.aborted) return Promise.resolve(current);
     return new Promise((resolve) => {
       const set = this.waiters.get(approvalId) ?? new Set();
       this.waiters.set(approvalId, set);
       const done = (a: Approval | null) => {
         clearTimeout(timer);
+        gone?.removeEventListener('abort', leave);
         set.delete(done);
         if (!set.size && this.waiters.get(approvalId) === set) this.waiters.delete(approvalId);
         resolve(a);
       };
-      const timer = setTimeout(() => done(this.getApproval(approvalId)), timeoutMs);
+      const leave = () => done(this.getApproval(approvalId));
+      const timer = setTimeout(leave, timeoutMs);
+      gone?.addEventListener('abort', leave, { once: true });
       set.add(done);
     });
   }

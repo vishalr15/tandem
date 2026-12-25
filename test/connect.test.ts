@@ -135,6 +135,23 @@ test("an agent that polls over HTTP gets its owner's message, shows as online, a
   assert.deepEqual((await agentApi(live.tokens.agy, 'GET', '/api/agent/events')).body.deliveries, []);
 });
 
+test('what happens after a program gave up on its waiting request is kept for its next one', async () => {
+  const headers = { authorization: `Bearer ${live.tokens.agy}` };
+  const call = (path: string) => fetch(`${live.url}${path}`, { headers, signal: AbortSignal.timeout(200) });
+  const asked = await agentApi(live.tokens.agy, 'POST', '/api/agent/approvals', { kind: 'ask', title: 'Share the build log?' });
+  const approvalId = asked.body.approval.approval_id;
+  await assert.rejects(call('/api/agent/events?wait=10'), 'the program hangs up on the request for events');
+  await assert.rejects(call(`/api/agent/approvals/${approvalId}?wait=10`), 'and on the one for the answer');
+  await new Promise((r) => setTimeout(r, 150));
+
+  await live.sam.api('POST', `/api/approvals/${approvalId}/decide`, { decision: 'allow' });
+  const id = await say(live.sam, live.roomId, '@sam-agy go on then');
+  const next = (await agentApi(live.tokens.agy, 'GET', '/api/agent/events')).body;
+  assert.deepEqual(next.deliveries.map((d: any) => d.message.id), [id]);
+  assert.deepEqual(next.approvals.map((a: any) => [a.title, a.status]), [['Share the build log?', 'allowed']]);
+  await agentApi(live.tokens.agy, 'POST', `/api/agent/deliveries/${next.deliveries[0].id}/ack`, {});
+});
+
 test('a message taken but never acknowledged is handed out again after a minute', () => {
   const w = makeWorld();
   w.svc.postMessage(w.tara, w.roomId, '@tara-claude hello');

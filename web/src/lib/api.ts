@@ -10,6 +10,10 @@ export class ApiError extends Error {
   }
 }
 
+/** How long a call may take before the page stops waiting for its answer: one that reads, and one that changes something. */
+const READ_WITHIN_MS = 20_000
+const CHANGE_WITHIN_MS = 60_000
+
 /** Calls the room's JSON API as the signed-in person (the session cookie rides along). */
 export async function api<T>(
   method: string,
@@ -21,6 +25,12 @@ export async function api<T>(
     credentials: "same-origin",
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(method === "GET" ? READ_WITHIN_MS : CHANGE_WITHIN_MS),
+  }).catch((err: unknown) => {
+    if (err instanceof DOMException && err.name === "TimeoutError") {
+      throw new ApiError("The room did not answer. Check your connection and try again.", 0)
+    }
+    throw err
   })
   const data = (await res.json().catch(() => ({}))) as {
     error?: { code?: string; message?: string }

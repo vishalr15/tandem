@@ -2,6 +2,7 @@ import * as React from "react"
 import { PanelLeftOpen, Plus, ShieldCheck, X } from "lucide-react"
 import { cn } from "cn"
 
+import { chatsWithNews, tabTitle } from "@/lib/live"
 import { store, useRoom } from "@/lib/store"
 import { MD, useMedia, XL } from "@/lib/use-media"
 import { BeforeDialogs, DialogHost, useDialogs } from "@/components/dialogs/dialog-host"
@@ -143,7 +144,7 @@ function PanelSheet({
  * below 1280px wide, and the left one below 768px.
  */
 export function RoomScreen() {
-  const { me, room, view, approvals, note } = useRoom()
+  const { me, room, rooms, view, approvals, note } = useRoom()
   const [leftOpen, setLeftOpen] = React.useState(false)
   const [rightOpen, setRightOpen] = React.useState(false)
   const [collapsed, setCollapsed] = React.useState(() => localStorage.getItem(SIDEBAR_KEY) === "closed")
@@ -154,8 +155,8 @@ export function RoomScreen() {
   const openRight = React.useCallback(() => setRightOpen(true), [])
   const closeRight = React.useCallback(() => setRightOpen(false), [])
 
+  const news = chatsWithNews(rooms, approvals)
   React.useEffect(() => {
-    const n = approvals.length
     const where =
       view.kind === "approvals"
         ? "Needs your OK"
@@ -164,8 +165,8 @@ export function RoomScreen() {
           : view.kind === "archived"
             ? "Archived"
             : ((room?.kind === "direct" ? room.directWith?.name : room?.name) ?? "")
-    document.title = `${n ? `(${n}) ` : ""}${where ? `${where} · Tandem` : "Tandem"}`
-  }, [approvals.length, room, view.kind])
+    document.title = tabTitle(news, where)
+  }, [news, room, view.kind])
 
   const collapse = (closed: boolean) => {
     localStorage.setItem(SIDEBAR_KEY, closed ? "closed" : "open")

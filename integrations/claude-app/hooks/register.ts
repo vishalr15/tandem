@@ -83,6 +83,11 @@ type Answering = { room: string; messageId: number; addressed: boolean }
 
 const LINK = /^\s*(https?:\/\/[^\s/#]+)\/pair#(art_[A-Za-z0-9_-]+)\s*$/
 const POLL_WAIT_SECONDS = 25
+/** After a waiting request that got no answer, the session asks with short requests this often, for this long. */
+const CHECK_EVERY_MS = 10_000
+const CHECKS_FOR_MS = 5 * 60_000
+/** How long the room has to stay out of reach before the session's transcript says so. */
+const SAY_OFFLINE_AFTER_MS = 2 * 60_000
 const NOT_CONNECTED =
   'This session is not connected to a room. Its person connects it by typing /room join <link>, with the link from the connect button of the room.'
 /** The largest file fetched for the Read tool: the room sends bytes as base64 inside one JSON answer. */
@@ -93,6 +98,12 @@ let pairing: Pairing | undefined
 let polling: Timer | undefined
 let isAsking = false
 let retryAt = 0
+/** Until when the session asks with short requests, and when the next of those is due. */
+let checksUntil = 0
+let nextCheckAt = 0
+/** Since when the room has been out of reach, and whether the transcript has said so. */
+let offlineSince: number | undefined
+let saidOffline = false
 const handled = new Set<string>()
 /** The message the running turn answers, which a reply without reply_to is taken to answer. */
 let answering: Answering | undefined
@@ -394,14 +405,23 @@ function noticePrompt(n: Notice): string {
 /** Asks the room once for anything new and turns each item into a turn of the session. */
 async function poll($: EngineInterface): Promise<void> {
   const to = pairing
-  if (!to || isAsking || Date.now() < retryAt) return
+  if (!to || isAsking) return
   isAsking = true
+  let wait = 0
+  let isAnswered = false
   try {
-    const events = await roomCall($, to, 'GET', `/api/agent/events?wait=${POLL_WAIT_SECONDS}`, undefined, (POLL_WAIT_SECONDS + 15) * 1000)
+    const now = await $.clock.now()
+    if (now < Math.max(retryAt, nextCheckAt)) return
+    wait = now < checksUntil ? 0 : POLL_WAIT_SECONDS
+    const events = await roomCall($, to, 'GET', `/api/agent/events?wait=${wait}`, undefined, (wait + 15) * 1000)
     // What comes back for a connection this session has left is dropped.
     if (pairing !== to) return
-    lastHeardAt = Date.now()
+    isAnswered = true
+    lastHeardAt = await $.clock.now()
+    nextCheckAt = wait ? 0 : lastHeardAt + CHECK_EVERY_MS
     lastProblem = undefined
+    offlineSince = undefined
+    saidOffline = false
     // The room goes by the name it has now, which its people can change.
     const named = typeof events.room?.name === 'string' ? events.room.name : ''
     if (named && named !== to.room) {
@@ -440,13 +460,24 @@ async function poll($: EngineInterface): Promise<void> {
     }
   } catch (err) {
     if (err instanceof ConnectionEnded) {
-      $.ui.log(`tandem: ${err.message}`)
+      $.ui.log(err.message)
       return
     }
-    retryAt = Date.now() + 15_000
+    if (pairing !== to) return
+    const now = await $.clock.now()
+    if (wait && !isAnswered) {
+      // A request that waits can be lost where short ones get through, so a short one follows at once.
+      checksUntil = now + CHECKS_FOR_MS
+      return
+    }
+    retryAt = now + 15_000
     lastProblem = (err as Error).message
+    offlineSince ??= now
     $.ui.status(`${statusOf(to)} (offline)`)
-    $.ui.log(`tandem: ${(err as Error).message}`)
+    if (!saidOffline && now - offlineSince >= SAY_OFFLINE_AFTER_MS) {
+      saidOffline = true
+      $.ui.log(`The room "${to.room}" cannot be reached (${lastProblem}). This session keeps trying, and shows "offline" until it answers.`)
+    }
   } finally {
     isAsking = false
   }
@@ -455,6 +486,10 @@ async function poll($: EngineInterface): Promise<void> {
 function startPolling($: EngineInterface): void {
   polling?.cancel()
   retryAt = 0
+  checksUntil = 0
+  nextCheckAt = 0
+  offlineSince = undefined
+  saidOffline = false
   lastHeardAt = undefined
   lastProblem = undefined
   polling = $.clock.every(1500, () => void poll($))
@@ -480,7 +515,7 @@ function waitingFor(a: Waiting): string {
  * is in the room and the requests waiting for the owner, as the room tells them now.
  */
 async function statusText($: EngineInterface, to: Pairing): Promise<string> {
-  const now = Date.now()
+  const now = await $.clock.now()
   const root = await $.session.root()
   const folder = root.split(/[\\/]/).filter(Boolean).pop() ?? 'project'
   const link = !polling

@@ -14,6 +14,8 @@ export const SESSION_COOKIE = 'ar_session';
 const OAUTH_COOKIE = 'ar_oauth';
 const BODY_LIMIT = 256 * 1024;
 const LONG_POLL_MAX_SECONDS = 50;
+/** A waiting request answered this much later than it asked for goes to the log: the server could not keep up. */
+const LATE_ANSWER_MS = 5000;
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -96,6 +98,14 @@ function sendJson(res: ServerResponse, status: number, value: unknown): void {
   const text = JSON.stringify(value);
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
   res.end(text);
+}
+
+/** Says when a request's caller has hung up, or has its answer. */
+function goneSignal(res: ServerResponse): AbortSignal {
+  const left = new AbortController();
+  if (res.destroyed) left.abort();
+  res.once('close', () => left.abort());
+  return left.signal;
 }
 
 async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -809,7 +819,13 @@ export function createRequestHandler(deps: HttpDeps) {
         let deliveries = svc.claimDeliveries(agent.id, agent.roomScope);
         let notices = svc.takeNotices(agent.id, agent.roomScope);
         if (!deliveries.length && !notices.length && wait > 0) {
-          await svc.waitForAgentWork(agent.id, wait * 1000);
+          const gone = goneSignal(c.res);
+          const asked = Date.now();
+          await svc.waitForAgentWork(agent.id, wait * 1000, gone);
+          const late = Date.now() - asked - wait * 1000;
+          if (late > LATE_ANSWER_MS) console.warn(`a request that waits ${wait} s for events took ${Math.round(late / 1000)} s longer`);
+          // What is handed to a caller that has left reaches nobody, so it is kept for the next one.
+          if (gone.aborted) return;
           // A connection that ended while it waited is told so, and takes nothing.
           requireComputer(c);
           deliveries = svc.claimDeliveries(agent.id, agent.roomScope);
@@ -839,7 +855,10 @@ export function createRequestHandler(deps: HttpDeps) {
       async (c) => {
         const agent = requireAgent(c);
         sendJson(c.res, 200, {
-          result: await runAgentTool(svc, agent, c.params[0]!, c.body, deps.files, { baseUrl: baseUrl(c.req) }),
+          result: await runAgentTool(svc, agent, c.params[0]!, c.body, deps.files, {
+            baseUrl: baseUrl(c.req),
+            gone: goneSignal(c.res),
+          }),
         });
       },
     ],
@@ -915,7 +934,7 @@ export function createRequestHandler(deps: HttpDeps) {
         const id = c.params[0]!;
         const found = svc.ownRequest(agent, id);
         const wait = Math.min(Math.max(0, Number(c.url.searchParams.get('wait')) || 0), LONG_POLL_MAX_SECONDS);
-        const settled = (await svc.waitForApproval(id, wait * 1000)) ?? found;
+        const settled = (await svc.waitForApproval(id, wait * 1000, goneSignal(c.res))) ?? found;
         sendJson(c.res, 200, { approval: approvalViewForAgent(svc, settled) });
       },
     ],

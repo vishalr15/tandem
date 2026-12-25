@@ -27,6 +27,8 @@ const IMAGE = '__image';
 export interface ToolContext {
   /** The address the room is reached at, for links a tool hands out. */
   baseUrl?: string;
+  /** Says when the caller has hung up, so nothing waits on its behalf after that. */
+  gone?: AbortSignal;
 }
 
 const ROOM_CHANGE_RULES =
@@ -49,7 +51,7 @@ export function agentTools(svc: RoomService, agent: User, files?: FileStore, ctx
   /** Waits for the owner's answer to a room change, and says what came of it. */
   const awaitChange = async (approval: Approval, unknown: string[], waitSeconds: unknown) => {
     const waitMs = ((waitSeconds as number | undefined) ?? ASK_WAIT_MAX_SECONDS) * 1000;
-    const settled = (await svc.waitForApproval(approval.id, waitMs)) ?? svc.getApproval(approval.id)!;
+    const settled = (await svc.waitForApproval(approval.id, waitMs, ctx.gone)) ?? svc.getApproval(approval.id)!;
     if (settled.status === 'pending') {
       return {
         done: false,
@@ -186,7 +188,7 @@ export function agentTools(svc: RoomService, agent: User, files?: FileStore, ctx
           }).id;
         }
         const waitMs = ((wait_seconds as number | undefined) ?? ASK_WAIT_MAX_SECONDS) * 1000;
-        const settled = (await svc.waitForApproval(id, waitMs)) ?? svc.getApproval(id)!;
+        const settled = (await svc.waitForApproval(id, waitMs, ctx.gone)) ?? svc.getApproval(id)!;
         return approvalViewForAgent(svc, settled);
       },
     },

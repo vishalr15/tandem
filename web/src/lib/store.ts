@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react"
 
 import { api, ApiError, upload } from "@/lib/api"
 import { AUTH_NOTES } from "@/lib/format"
+import { joinPage, keepCounts, keepRequests } from "@/lib/live"
 import type {
   ActivityView,
   AgentView,
@@ -124,6 +125,15 @@ const initial: RoomState = {
 /** How many requests that ended by themselves stay in view. */
 const ENDED_KEPT = 5
 
+/** How often the page checks that its live connection still answers, and how long an answer may take. */
+const CHECK_EVERY_MS = 25_000
+const ANSWER_WITHIN_MS = 10_000
+/** The same while the connection opens, and when the reader comes back to the page and is waiting to see it. */
+const OPEN_WITHIN_MS = 20_000
+const ANSWER_ON_RETURN_MS = 4000
+/** A page out of view for longer than this reads its state again when it comes back into view. */
+const AWAY_MS = 5000
+
 const MENTION = /@([A-Za-z0-9][A-Za-z0-9_-]{1,29})/g
 
 /** Whether a message names one of `names` (lower case) with an @. */
@@ -183,7 +193,17 @@ class RoomStore {
   private mentionListeners = new Set<(name: string) => void>()
   private readSent = new Map<string, number>()
   private readPosted = new Map<string, number>()
+  /** Up to where the server has confirmed each room as read. */
+  private readKnown = new Map<string, number>()
   private readTimer: ReturnType<typeof setTimeout> | null = null
+  /** Runs out when the live connection should have said something by now. */
+  private answerTimer: ReturnType<typeof setTimeout> | null = null
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private isWatching = false
+  /** For each reading of the person's state under way: the requests heard of live since it began. */
+  private hearing = new Set<Map<string, ApprovalView>>()
+  /** When the page went out of view, while it is. */
+  private hiddenAt = 0
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -257,7 +277,8 @@ class RoomStore {
       await this.loadMe()
       await this.loadRoom()
       this.set({ phase: "ready" })
-      if (!this.socket) this.connect()
+      this.watchConnection()
+      this.connect()
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         this.set({ phase: "signedOut" })
@@ -273,8 +294,15 @@ class RoomStore {
 
   private async loadMe(): Promise<void> {
     const waiting = this.state.approvals
-    const data = await api<MeResponse>("GET", "/api/me")
-    const rooms = data.rooms.map(normaliseRoom)
+    // The server's answer may be from before it heard that these rooms were read.
+    const justRead = this.unconfirmedReads()
+    const heard = new Map<string, ApprovalView>()
+    this.hearing.add(heard)
+    const data = await api<MeResponse>("GET", "/api/me").finally(() => this.hearing.delete(heard))
+    const rooms = data.rooms
+      .map(normaliseRoom)
+      .map((r) => keepCounts(r, this.state.rooms.find((x) => x.id === r.id), justRead.has(r.id)))
+    const approvals = keepRequests(data.approvals ?? [], heard)
     const saved = localStorage.getItem(ROOM_KEY)
     const visible = rooms.filter((r) => !r.archived)
     const roomId = rooms.some((r) => r.id === this.state.roomId)
@@ -304,14 +332,14 @@ class RoomStore {
       agentIdleHours: data.agentIdleHours ?? 0,
       pluginMarketplace: data.pluginMarketplace ?? null,
       latest: data.latest ?? {},
-      approvals: data.approvals ?? [],
+      approvals,
       identities: data.identities ?? [],
       roomId,
       knownAgents: this.mergeAgents(agents),
     })
     // Requests that ended while this page was not listening.
-    const still = new Set((data.approvals ?? []).map((a) => a.id))
-    const gone = waiting.filter((a) => !still.has(a.id) && !this.deciding.has(a.id))
+    const still = new Set(approvals.map((a) => a.id))
+    const gone = waiting.filter((a) => !still.has(a.id) && !heard.has(a.id) && !this.deciding.has(a.id))
     if (gone.length) void this.findEnded(gone)
   }
 
@@ -335,6 +363,7 @@ class RoomStore {
       })
       return
     }
+    const justRead = this.unconfirmedReads()
     const [room, page] = await Promise.all([
       api<RoomResponse>("GET", `/api/rooms/${roomId}`),
       api<{ messages: MessageView[] }>(
@@ -343,22 +372,26 @@ class RoomStore {
       ),
     ])
     if (this.state.roomId !== roomId) return
-    const summary = normaliseRoom({
-      ...this.state.rooms.find((r) => r.id === roomId),
-      ...room.room,
-    } as RoomSummary)
+    const shown = this.state.rooms.find((r) => r.id === roomId)
+    const summary = keepCounts(
+      normaliseRoom({ ...shown, ...room.room } as RoomSummary),
+      shown,
+      justRead.has(roomId)
+    )
     const members = room.members.map((m) => ({
       ...m,
       avatarUrl: m.avatarUrl ?? null,
       description: m.description ?? "",
       client: m.client ?? null,
     }))
+    const messages = joinPage(this.state.messages, page.messages.map(normalise), roomId)
+    const hasEarlier = messages[0]?.id !== page.messages[0]?.id
     this.set({
       room: summary,
       members,
       activity: room.activity ?? {},
-      messages: page.messages.map(normalise),
-      hasOlder: page.messages.length === PAGE,
+      messages,
+      hasOlder: hasEarlier ? this.state.hasOlder : page.messages.length === PAGE,
       knownAgents: this.mergeAgents(members.filter((m) => m.kind === "agent")),
       rooms: this.state.rooms.map((r) =>
         r.id === roomId ? { ...r, ...summary } : r
@@ -455,8 +488,6 @@ class RoomStore {
 
   /** Tells the server the person has seen the room up to `lastId`, at most once a second. */
   markRead(roomId: string, lastId: number) {
-    if ((this.readSent.get(roomId) ?? 0) >= lastId) return
-    this.readSent.set(roomId, lastId)
     const r = this.state.rooms.find((x) => x.id === roomId)
     if (r && (r.unread || r.mentions)) {
       this.set({
@@ -465,17 +496,27 @@ class RoomStore {
         ),
       })
     }
+    if ((this.readSent.get(roomId) ?? 0) >= lastId) return
+    this.readSent.set(roomId, lastId)
     if (this.readTimer) return
     this.readTimer = setTimeout(() => {
       this.readTimer = null
       for (const [room, last] of this.readSent) {
         if ((this.readPosted.get(room) ?? 0) >= last) continue
         this.readPosted.set(room, last)
-        void api("POST", `/api/rooms/${room}/read`, { lastId: last }).catch(
+        void api("POST", `/api/rooms/${room}/read`, { lastId: last }).then(
+          () => this.readKnown.set(room, last),
           () => {}
         )
       }
     }, 1000)
+  }
+
+  /** The rooms read here that the server has not confirmed as read. */
+  private unconfirmedReads(): Set<string> {
+    return new Set(
+      [...this.readSent].filter(([room, last]) => (this.readKnown.get(room) ?? 0) < last).map(([room]) => room)
+    )
   }
 
   // ---------------------------------------------------------------- updates
@@ -771,16 +812,81 @@ class RoomStore {
 
   // ---------------------------------------------------------------- live updates
 
+  /** Opens the live connection, unless there is one. */
   private connect() {
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = null
+    if (this.socket) return
     const scheme = location.protocol === "https:" ? "wss" : "ws"
     const socket = new WebSocket(`${scheme}://${location.host}/ws`)
     this.socket = socket
+    this.expectAnswer(OPEN_WITHIN_MS)
     socket.addEventListener("message", (e) => {
+      if (this.socket !== socket) return
+      this.stopExpecting()
       void this.onEvent(JSON.parse(String(e.data)) as ServerEvent)
     })
     socket.addEventListener("close", () => {
-      void this.onClosed()
+      if (this.socket === socket) this.dropConnection()
     })
+  }
+
+  /** Gives the live connection `ms` to say something, and replaces it if it does not. */
+  private expectAnswer(ms: number) {
+    this.stopExpecting()
+    this.answerTimer = setTimeout(() => this.dropConnection(), ms)
+  }
+
+  private stopExpecting() {
+    if (this.answerTimer) clearTimeout(this.answerTimer)
+    this.answerTimer = null
+  }
+
+  /** Asks the live connection for a sign of life. A connection can be dead without the browser knowing. */
+  private checkConnection(withinMs: number) {
+    if (this.socket?.readyState !== WebSocket.OPEN) return
+    this.socket.send(JSON.stringify({ type: "ping" }))
+    this.expectAnswer(withinMs)
+  }
+
+  /** Checks the live connection every so often, and whenever the page comes back into view or the network does. */
+  private watchConnection() {
+    if (this.isWatching) return
+    this.isWatching = true
+    setInterval(() => {
+      if (!this.answerTimer) this.checkConnection(ANSWER_WITHIN_MS)
+    }, CHECK_EVERY_MS)
+    window.addEventListener("online", () => this.catchUp())
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        this.hiddenAt = Date.now()
+        return
+      }
+      if (Date.now() - this.hiddenAt > AWAY_MS) this.catchUp()
+    })
+  }
+
+  /** Brings a page the reader comes back to up to date, whatever became of its live connection meanwhile. */
+  private catchUp() {
+    if (this.state.phase !== "ready") return
+    if (!this.socket) {
+      // Opening the connection reads everything again.
+      this.retryMs = 1000
+      this.connect()
+      return
+    }
+    this.checkConnection(ANSWER_ON_RETURN_MS)
+    void this.refresh().catch(() => {})
+  }
+
+  /** Lets go of the live connection and opens another. */
+  private dropConnection() {
+    const socket = this.socket
+    if (!socket) return
+    this.socket = null
+    this.stopExpecting()
+    socket.close()
+    void this.onClosed()
   }
 
   private async onClosed() {
@@ -791,11 +897,11 @@ class RoomStore {
       (err) => err instanceof ApiError && err.status === 401
     )
     if (signedOut) {
-      this.socket = null
       this.set({ phase: "signedOut" })
       return
     }
-    setTimeout(() => this.connect(), this.retryMs)
+    if (this.socket || this.reconnectTimer) return
+    this.reconnectTimer = setTimeout(() => this.connect(), this.retryMs)
     this.retryMs = Math.min(this.retryMs * 2, 15000)
   }
 
@@ -810,6 +916,8 @@ class RoomStore {
     const mine = message.sender?.id === s.me?.id
     const room = s.rooms.find((r) => r.id === message.roomId)
     const isOpen = s.view.kind === "room" && s.roomId === message.roomId
+    // A room that is open in a page nobody looks at gathers unread messages like any other.
+    const isSeen = isOpen && !document.hidden && document.hasFocus()
     const mentioned = !mine && mentionsAny(message.text, this.myNames())
 
     const patch: Partial<RoomState> = {
@@ -823,8 +931,8 @@ class RoomStore {
                 createdAt: message.createdAt,
               },
               // The room's own lines are not something to read up on.
-              unread: isOpen || mine || !message.sender ? r.unread : r.unread + 1,
-              mentions: isOpen || !mentioned ? r.mentions : r.mentions + 1,
+              unread: isSeen || mine || !message.sender ? r.unread : r.unread + 1,
+              mentions: isSeen || !mentioned ? r.mentions : r.mentions + 1,
             }
           : r
       ),
@@ -868,12 +976,19 @@ class RoomStore {
   private async onEvent(event: ServerEvent) {
     const s = this.state
     switch (event.type) {
-      case "hello":
+      case "hello": {
         // Anything sent while the socket was down is picked up by loading the state again.
-        this.retryMs = 1000
+        const socket = this.socket
         this.set({ connected: true })
-        await this.refresh().catch(() => {})
+        try {
+          await this.refresh()
+          this.retryMs = 1000
+        } catch {
+          // Without that the page would go on with messages missing, so it starts over.
+          if (this.socket === socket) this.dropConnection()
+        }
         break
+      }
       case "message":
         this.onMessage(normalise(event.message))
         break
@@ -900,6 +1015,7 @@ class RoomStore {
           attachments: event.approval.attachments ?? [],
           decidedAt: event.approval.decidedAt ?? null,
         }
+        for (const heard of this.hearing) heard.set(approval.id, approval)
         const others = s.approvals.filter((a) => a.id !== approval.id)
         const wasWaiting = s.approvals.some((a) => a.id === approval.id)
         const isNew = approval.status === "pending" && !wasWaiting
