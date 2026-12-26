@@ -466,6 +466,18 @@ export function DialogHost({ children }: { children: React.ReactNode }) {
       setIsOpen(true)
     }, 0)
   }, [])
+  // Back and Forward show another room, which a dialog about the one before it must not act on.
+  // It goes at once, because its buttons would still work while it fades out.
+  const [moves, setMoves] = React.useState(0)
+  React.useEffect(() => {
+    const onMove = () => {
+      if (noticeUp.current) return
+      setIsOpen(false)
+      setMoves((n) => n + 1)
+    }
+    window.addEventListener("popstate", onMove)
+    return () => window.removeEventListener("popstate", onMove)
+  }, [])
   // The update notice has no way out but the update.
   const close = () => {
     if (mustUpdate) return
@@ -507,7 +519,7 @@ export function DialogHost({ children }: { children: React.ReactNode }) {
   return (
     <DialogsContext.Provider value={open}>
       {children}
-      <Dialog open={isShown && body !== null} onOpenChange={onOpenChange}>
+      <Dialog key={moves} open={isShown && body !== null} onOpenChange={onOpenChange}>
         <DialogContent
           key={isNoticeUp ? "updates" : opening}
           className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"

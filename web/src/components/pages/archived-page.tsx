@@ -5,6 +5,7 @@ import { store, useRoom } from "@/lib/store"
 import { useAction } from "@/lib/use-action"
 import type { RoomSummary } from "@/lib/types"
 import { ErrorLine } from "@/components/error-line"
+import { PlaceLink } from "@/components/place-link"
 import { PageFrame } from "@/components/room/pane-header"
 import { MemberAvatar } from "@/components/room/member-avatar"
 import { Button } from "@/components/ui/button"
@@ -21,10 +22,10 @@ function ArchivedRow({ room }: { room: RoomSummary }) {
         ) : (
           <Hash className="size-4 shrink-0 text-muted-foreground" />
         )}
-        <button
-          type="button"
+        <PlaceLink
+          place={{ kind: "room", roomId: room.id }}
           className="min-w-0 flex-1 text-left"
-          onClick={() => void store.openRoom(room.id)}
+          onFollow={() => void store.openRoom(room.id)}
           aria-label={`Open ${label}`}
         >
           <span className="block truncate type-body-sm font-medium hover:underline">{label}</span>
@@ -33,7 +34,7 @@ function ArchivedRow({ room }: { room: RoomSummary }) {
               ? `${room.lastMessage.senderName ?? "room"}: ${room.lastMessage.text} · ${ago(room.lastMessage.createdAt)}`
               : "No messages"}
           </span>
-        </button>
+        </PlaceLink>
         <Button
           type="button"
           size="sm"

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
 
+import { addressOf, placeOf } from "@/lib/address"
 import { api, ApiError, upload } from "@/lib/api"
 import { AUTH_NOTES } from "@/lib/format"
 import { joinPage, keepCounts, keepRequests } from "@/lib/live"
@@ -25,6 +26,10 @@ const PAGE = 50
 const ROOM_KEY = "ar_room"
 const NOTIFY_KEY = "ar_notify"
 const BANNER_KEY = "ar_rule_note_dismissed"
+/** Where the reader was when they left for a sign-in provider, for this tab only. */
+const RETURN_KEY = "ar_return"
+
+const NOT_A_MEMBER = "You are not in that room. Ask one of its members to add you."
 
 /** What the main column shows. */
 export type View =
@@ -217,29 +222,64 @@ class RoomStore {
     for (const l of this.listeners) l()
   }
 
-  /** Makes `roomId` the room the page opens on when it next loads the rooms. */
-  preferRoom(roomId: string): void {
-    localStorage.setItem(ROOM_KEY, roomId)
-  }
-
-  /** The room a provider join left in the address opens first; the address is then cleaned. */
+  /** Takes the room a provider join left as ?room=<code>, and makes the address that room's. */
   private takeJoinedRoom(): void {
     const params = new URLSearchParams(location.search)
     const roomId = params.get("room")
     if (!roomId) return
-    this.preferRoom(roomId)
     params.delete("room")
     const rest = params.toString()
-    history.replaceState(null, "", location.pathname + (rest ? `?${rest}` : "") + location.hash)
+    history.replaceState(null, "", addressOf({ kind: "room", roomId }) + (rest ? `?${rest}` : ""))
   }
 
-  /** The message for the outcome a provider sign-in left in the address, which is then cleaned. */
   /** Reads ?auth=<code> left by a provider sign-in, once, and takes it out of the address. */
   private takeAuthCode(): string {
     const code = new URLSearchParams(location.search).get("auth")
     if (!code) return ""
     history.replaceState(null, "", location.pathname + location.hash)
     return code
+  }
+
+  /** Notes where the reader is before they leave for a sign-in provider, which sends them back to the front. */
+  rememberPlace(): void {
+    const path = location.pathname
+    if (path !== "/" && placeOf(path)) sessionStorage.setItem(RETURN_KEY, path)
+    else sessionStorage.removeItem(RETURN_KEY)
+  }
+
+  /** Puts the address noted by `rememberPlace` back, once, unless the reader came to somewhere else. */
+  private returnToPlace(): void {
+    const path = sessionStorage.getItem(RETURN_KEY)
+    sessionStorage.removeItem(RETURN_KEY)
+    if (path && placeOf(path) && location.pathname === "/") history.replaceState(null, "", path)
+  }
+
+  /** Makes the address name what is on the screen: as a new step for Back, or in place of the current one. */
+  private showAddress(how: "push" | "replace"): void {
+    const { view, roomId } = this.state
+    const address = addressOf(view.kind === "room" ? { kind: "room", roomId } : view)
+    if (location.pathname === address) return
+    if (how === "push") history.pushState(null, "", address)
+    else history.replaceState(null, "", address)
+  }
+
+  /** Goes where the address leads, after Back or Forward changed it. */
+  private followAddress = () => {
+    if (this.state.phase !== "ready") return
+    const place = placeOf(location.pathname)
+    if (!place) return
+    if (place.kind !== "room") {
+      this.openView(place)
+      return
+    }
+    const { roomId } = place
+    if (roomId && this.state.rooms.some((r) => r.id === roomId)) {
+      void this.openRoom(roomId).catch(() => {})
+      return
+    }
+    // The front of the app, or a room the reader has left since: they see the room they had open.
+    this.set({ view: { kind: "room" }, ...(roomId ? { note: NOT_A_MEMBER } : {}) })
+    this.showAddress("replace")
   }
 
   async loadProviders(): Promise<void> {
@@ -259,6 +299,9 @@ class RoomStore {
   async boot(): Promise<void> {
     this.takeJoinedRoom()
     const code = this.takeAuthCode()
+    this.returnToPlace()
+    const place = placeOf(location.pathname)
+    const asked = place?.kind === "room" ? place.roomId : null
     // A refused account gets a page of its own; anything else is a line on the next screen.
     const refused = code === "not_allowed" ? code : ""
     const note = (code && !refused ? (AUTH_NOTES[code] ?? "The sign-in did not work. Try again.") : "") || this.state.note
@@ -271,13 +314,18 @@ class RoomStore {
         Notification.permission === "granted",
       notificationsDecided: localStorage.getItem(NOTIFY_KEY) !== null,
       bannerDismissed: localStorage.getItem(BANNER_KEY) === "1",
+      ...(place && place.kind !== "room" ? { view: place } : {}),
+      ...(asked ? { roomId: asked } : {}),
     })
     try {
       if (!this.state.providers.length) await this.loadProviders()
       await this.loadMe()
+      if (asked && this.state.roomId === asked) localStorage.setItem(ROOM_KEY, asked)
+      else if (asked) this.set({ note: NOT_A_MEMBER })
       await this.loadRoom()
       this.set({ phase: "ready" })
       this.watchConnection()
+      window.addEventListener("popstate", this.followAddress)
       this.connect()
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -337,6 +385,7 @@ class RoomStore {
       roomId,
       knownAgents: this.mergeAgents(agents),
     })
+    this.showAddress("replace")
     // Requests that ended while this page was not listening.
     const still = new Set(approvals.map((a) => a.id))
     const gone = waiting.filter((a) => !still.has(a.id) && !heard.has(a.id) && !this.deciding.has(a.id))
@@ -431,6 +480,8 @@ class RoomStore {
             loadingRoom: roomId,
           }),
     })
+    // The front of the app is where someone with no room starts, so their first room takes its place.
+    this.showAddress(location.pathname === "/" ? "replace" : "push")
     if (same) return
     try {
       await this.loadRoom()
@@ -442,6 +493,7 @@ class RoomStore {
 
   openView(view: View) {
     this.set({ view })
+    this.showAddress("push")
   }
 
   async loadOlder(): Promise<void> {
@@ -616,7 +668,7 @@ class RoomStore {
     if (archived && this.state.roomId === roomId) {
       const next = this.state.rooms.find((r) => !r.archived && r.id !== roomId)
       if (next) await this.openRoom(next.id)
-      else this.set({ view: { kind: "archived" } })
+      else this.openView({ kind: "archived" })
     } else {
       await this.loadRoom(false)
     }
@@ -724,6 +776,8 @@ class RoomStore {
 
   async signOut(): Promise<void> {
     await api("POST", "/api/logout", {})
+    // Whoever signs in here next starts at the front, not in this person's room.
+    history.replaceState(null, "", "/")
     location.reload()
   }
 

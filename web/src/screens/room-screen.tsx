@@ -6,6 +6,7 @@ import { chatsWithNews, tabTitle } from "@/lib/live"
 import { store, useRoom } from "@/lib/store"
 import { MD, useMedia, XL } from "@/lib/use-media"
 import { BeforeDialogs, DialogHost, useDialogs } from "@/components/dialogs/dialog-host"
+import { PlaceLink } from "@/components/place-link"
 import { SettingsPage } from "@/components/pages/settings-page"
 import { ApprovalsPage } from "@/components/pages/approvals-page"
 import { ArchivedPage } from "@/components/pages/archived-page"
@@ -56,11 +57,11 @@ function Rail({ onExpand }: { onExpand: () => void }) {
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
-          <button
-            type="button"
+          <PlaceLink
+            place={{ kind: "approvals" }}
             aria-label={approvals.length ? `Needs your OK: ${approvals.length} waiting` : "Needs your OK"}
             aria-current={view.kind === "approvals" ? "page" : undefined}
-            onClick={() => store.openView({ kind: "approvals" })}
+            onFollow={() => store.openView({ kind: "approvals" })}
             className={item}
           >
             <ShieldCheck className={cn("size-4", approvals.length > 0 && "text-request")} />
@@ -69,7 +70,7 @@ function Rail({ onExpand }: { onExpand: () => void }) {
                 {approvals.length}
               </span>
             )}
-          </button>
+          </PlaceLink>
         </TooltipTrigger>
         <TooltipContent side="right">Needs your OK</TooltipContent>
       </Tooltip>
@@ -167,6 +168,16 @@ export function RoomScreen() {
             : ((room?.kind === "direct" ? room.directWith?.name : room?.name) ?? "")
     document.title = tabTitle(news, where)
   }, [news, room, view.kind])
+
+  // Back and Forward show another place, so a panel over the one before it closes.
+  React.useEffect(() => {
+    const onMove = () => {
+      closeLeft()
+      closeRight()
+    }
+    window.addEventListener("popstate", onMove)
+    return () => window.removeEventListener("popstate", onMove)
+  }, [closeLeft, closeRight])
 
   const collapse = (closed: boolean) => {
     localStorage.setItem(SIDEBAR_KEY, closed ? "closed" : "open")

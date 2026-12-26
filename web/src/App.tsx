@@ -1,5 +1,6 @@
 import * as React from "react"
 
+import { addressOf } from "@/lib/address"
 import { store, useRoom } from "@/lib/store"
 import { CenteredPanel } from "@/components/centered-panel"
 import { JoinScreen } from "@/screens/join-screen"
@@ -32,8 +33,7 @@ export function App() {
       <JoinScreen
         token={route.token}
         onJoined={(roomId) => {
-          if (roomId) store.preferRoom(roomId)
-          history.replaceState(null, "", "/")
+          history.replaceState(null, "", addressOf({ kind: "room", roomId }))
           setRoute({ name: "room" })
         }}
       />

@@ -17,6 +17,9 @@ const LONG_POLL_MAX_SECONDS = 50;
 /** A waiting request answered this much later than it asked for goes to the log: the server could not keep up. */
 const LATE_ANSWER_MS = 5000;
 
+/** The addresses of rooms and pages inside the app (web/src/lib/address.ts), which are all the one page. */
+const APP_PLACE = /^\/(?:room\/[A-Za-z0-9_-]+|approvals|archived|settings)\/?$/;
+
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -961,7 +964,7 @@ export function createRequestHandler(deps: HttpDeps) {
 
   async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
     const rel =
-      pathname === '/' || pathname === '/join' || pathname === '/pair'
+      pathname === '/' || pathname === '/join' || pathname === '/pair' || APP_PLACE.test(pathname)
         ? '/index.html'
         : pathname === '/privacy'
           ? '/privacy.html'

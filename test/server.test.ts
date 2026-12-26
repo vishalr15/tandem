@@ -310,7 +310,7 @@ test("the app is told where the Claude plugin is installed from, once the room's
 });
 
 test('the page is served with a strict content policy and without path tricks', async () => {
-  for (const path of ['/', '/join', '/pair', '/privacy']) {
+  for (const path of ['/', '/join', '/pair', '/privacy', '/room/e7tBFit4ghno', '/approvals', '/archived', '/settings']) {
     const page = await fetch(`${live.url}${path}`);
     assert.equal(page.status, 200, path);
     const policy = page.headers.get('content-security-policy') ?? '';
@@ -319,5 +319,8 @@ test('the page is served with a strict content policy and without path tricks', 
   }
   assert.equal((await fetch(`${live.url}/..%2f..%2fpackage.json`)).status, 404);
   assert.equal((await fetch(`${live.url}/privacy.json`)).status, 404);
+  for (const path of ['/room', '/room/', '/room/a/b', '/room/..%2fpackage.json', '/elsewhere']) {
+    assert.equal((await fetch(`${live.url}${path}`)).status, 404, path);
+  }
   assert.equal((await fetch(`${live.url}/%2e%2e/package.json`)).status, 404);
 });

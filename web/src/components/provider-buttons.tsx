@@ -1,4 +1,5 @@
 import { api, messageOf } from "@/lib/api"
+import { store } from "@/lib/store"
 import { PROVIDER_NAMES } from "@/lib/format"
 import { Button } from "@/components/ui/button"
 
@@ -55,6 +56,7 @@ export function ProviderButtons({
         `/api/auth/${provider}/start`,
         body()
       )
+      store.rememberPlace()
       window.location.assign(data.url)
     } catch (err) {
       onError(messageOf(err))

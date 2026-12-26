@@ -21,10 +21,12 @@ import {
 } from "lucide-react"
 import { cn } from "cn"
 
+import type { Place } from "@/lib/address"
 import { store, useRoom } from "@/lib/store"
 import type { RoomSummary } from "@/lib/types"
 import { useDialogs } from "@/components/dialogs/dialog-host"
 import { Logo } from "@/components/logo"
+import { PlaceLink } from "@/components/place-link"
 import { useTheme, type Theme } from "@/components/theme-provider"
 import { MemberAvatar } from "@/components/room/member-avatar"
 import {
@@ -51,7 +53,8 @@ function NavItem({
   count,
   signal = false,
   active,
-  onClick,
+  place,
+  onFollow,
 }: {
   icon: React.ComponentType<{ className?: string }>
   label: string
@@ -59,13 +62,14 @@ function NavItem({
   /** The row waits on the reader: its icon and count take Request Clay while the count is above 0. */
   signal?: boolean
   active?: boolean
-  onClick: () => void
+  place: Place
+  onFollow: () => void
 }) {
   const waiting = signal && !!count
   return (
-    <button
-      type="button"
-      onClick={onClick}
+    <PlaceLink
+      place={place}
+      onFollow={onFollow}
       aria-current={active ? "page" : undefined}
       className={cn(
         "flex h-[34px] w-full items-center gap-2.5 rounded-lg px-2.5 type-body-sm text-muted-foreground hover:bg-surface-raised hover:text-foreground max-md:h-11 pointer-coarse:h-11",
@@ -86,7 +90,7 @@ function NavItem({
           {count}
         </span>
       )}
-    </button>
+    </PlaceLink>
   )
 }
 
@@ -115,10 +119,10 @@ function RoomRow({ room, active, onPick }: { room: RoomSummary; active: boolean;
   const label =
     room.kind === "direct" ? (room.directWith?.name ?? room.name) : room.name
   return (
-    <button
-      type="button"
-      onClick={onPick}
-      aria-current={active ? "true" : undefined}
+    <PlaceLink
+      place={{ kind: "room", roomId: room.id }}
+      onFollow={onPick}
+      aria-current={active ? "page" : undefined}
       title={room.lastMessage ? `${room.lastMessage.senderName ?? "room"}: ${room.lastMessage.text}` : undefined}
       className={cn(
         "flex h-[34px] w-full items-center gap-2.5 rounded-lg px-2.5 type-body-sm text-muted-foreground hover:bg-surface-raised hover:text-foreground max-md:h-11 pointer-coarse:h-11",
@@ -157,7 +161,7 @@ function RoomRow({ room, active, onPick }: { room: RoomSummary; active: boolean;
           {room.unread > 99 ? "99+" : room.unread}
         </span>
       )}
-    </button>
+    </PlaceLink>
   )
 }
 
@@ -309,8 +313,10 @@ function AccountRow({ onNavigate }: { onNavigate?: () => void }) {
       </DropdownMenu>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label="Settings" className="text-muted-foreground hover:text-foreground" onClick={settings}>
-            <Settings />
+          <Button asChild variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
+            <PlaceLink place={{ kind: "settings" }} onFollow={settings} aria-label="Settings">
+              <Settings />
+            </PlaceLink>
           </Button>
         </TooltipTrigger>
         <TooltipContent side="top">Settings</TooltipContent>
@@ -427,14 +433,16 @@ export function Sidebar({
           count={approvals.length}
           signal
           active={view.kind === "approvals"}
-          onClick={() => go("approvals")}
+          place={{ kind: "approvals" }}
+          onFollow={() => go("approvals")}
         />
         <NavItem
           icon={Archive}
           label="Archived"
           count={archived}
           active={view.kind === "archived"}
-          onClick={() => go("archived")}
+          place={{ kind: "archived" }}
+          onFollow={() => go("archived")}
         />
 
         <SectionHeading label="Rooms" onAdd={() => dialogs({ kind: "newRoom" })} addLabel="New room" />
